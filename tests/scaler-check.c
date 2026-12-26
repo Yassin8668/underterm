@@ -13,6 +13,7 @@ void grwl_touch(int a, int b) {}
 static int grwl_textover;
 static int grwl_pending(int y, int *x1, int *x2, uint32_t *c) { return 0; }
 /* the routines themselves, cut out of wl-port/grwl.h by run.sh */
+static uint32_t grwl_top = 0xff000000;
 #include "bin/scaler.h"
 
 static void fill(uint32_t *s, int pw, int ph, int kind) {

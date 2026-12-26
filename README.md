@@ -157,7 +157,7 @@ mouse = back paste
 |---|---|
 | Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
 | Cursor | `cursor-shape`, `cursor-thickness` |
-| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar` |
+| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur` |
 | Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-notice`, `clipboard-write`, `link-open` |
 | Drawing | `min-latency`, `max-latency`, `picture-memory`, `picture-files` |
 | Of windows opened from then on | `shell`, `term`, `columns`, `rows` |

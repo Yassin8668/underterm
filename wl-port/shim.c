@@ -7,6 +7,34 @@
 static void wsync(int, int);
 
 /*
+ * A window to see through (background-opacity): the default background is
+ * then a colour of less than full alpha, multiplied by it, and the pixels of
+ * the window keep their alpha as anything is put over them. Else the fourth
+ * byte is always full: `solid` is what is set in every pixel.
+ */
+static uint32_t solid = 0xff000000;
+
+static uint32_t
+wglass(uint32_t c)
+{
+	uint32_t a = bgopacity * 255 + 0.5f;
+
+	if (solid)
+		return c | 0xff000000;
+	return a << 24 | ((c >> 16 & 0xff) * a + 127) / 255 << 16 |
+	       ((c >> 8 & 0xff) * a + 127) / 255 << 8 | ((c & 0xff) * a + 127) / 255;
+}
+
+/* The pixel of a background: that of the window itself, or of a cell with a
+ * colour of its own, which is not seen through. */
+static uint32_t
+wpixel(const XftColor *c)
+{
+	return c == &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg] ?
+	       wglass(c->pixel) : c->pixel | 0xff000000;
+}
+
+/*
  * A background under a picture is not painted and then painted over: it is
  * put off (wdeferrect), and the picture drawn there at its own size takes
  * it as the colour to blend with (grwl_pending). What no picture took is
@@ -170,8 +198,7 @@ XftDrawSetClip(XftDraw *d, void *none)
 }
 
 static void
-XftDrawRect(XftDraw *d, const XftColor *c, int x, int y, unsigned int w,
-		unsigned int h)
+wfill(uint32_t px, int x, int y, unsigned int w, unsigned int h)
 {
 	int x1 = x, y1 = y, x2 = x + (int)w, y2 = y + (int)h;
 
@@ -183,26 +210,41 @@ XftDrawRect(XftDraw *d, const XftColor *c, int x, int y, unsigned int w,
 		return;
 	wsync(y1, y2);
 	pixman_fill(pixman_image_get_data(xw.buf), win.w, 32, x1, y1,
-			x2 - x1, y2 - y1, c->pixel | 0xff000000);
+			x2 - x1, y2 - y1, px);
 	wdamage(y1, y2);
 }
 
-/* XftDrawRect, put off: see wmaterial. */
+static void
+XftDrawRect(XftDraw *d, const XftColor *c, int x, int y, unsigned int w,
+		unsigned int h)
+{
+	wfill(c->pixel | 0xff000000, x, y, w, h);
+}
+
+static void
+XftDrawBackground(XftDraw *d, const XftColor *c, int x, int y, unsigned int w,
+		unsigned int h)
+{
+	wfill(wpixel(c), x, y, w, h);
+}
+
+/* XftDrawBackground, put off: see wmaterial. */
 static void
 wdeferrect(const XftColor *c, int x, int y, unsigned int w, unsigned int h)
 {
 	int x1 = MAX(x, 0), y1 = MAX(y, 0), yy;
 	int x2 = MIN(x + (int)w, win.w), y2 = MIN(y + (int)h, win.h);
+	uint32_t px = wpixel(c);
 
 	if (clipped || !pendx1) {
-		XftDrawRect(NULL, c, x, y, w, h);
+		wfill(px, x, y, w, h);
 		return;
 	}
 	if (x1 >= x2 || y1 >= y2)
 		return;
 	/* the span to the left goes on, in the same colour: one longer span */
 	for (yy = y1; yy < y2 && pendx2[yy] == x1 && pendx1[yy] < x1 &&
-			pendc[yy] == (c->pixel | 0xff000000); yy++)
+			pendc[yy] == px; yy++)
 		;
 	if (yy == y2) {
 		for (yy = y1; yy < y2; yy++)
@@ -214,7 +256,7 @@ wdeferrect(const XftColor *c, int x, int y, unsigned int w, unsigned int h)
 	for (yy = y1; yy < y2; yy++) {
 		pendx1[yy] = x1;
 		pendx2[yy] = x2;
-		pendc[yy] = c->pixel | 0xff000000;
+		pendc[yy] = px;
 	}
 	pendany = 1;
 	wdamage(y1, y2);
@@ -312,17 +354,17 @@ wglyph(XftFont *f, FT_UInt idx)
 	return g;
 }
 
-/* Colour f over colour d with coverage a (0..255), a pixel of xw.buf. */
+/* Colour f (opaque) over colour d with coverage a (0..255), a pixel of xw.buf. */
 static inline uint32_t
 wblend(uint32_t f, uint32_t d, uint32_t a)
 {
-	uint32_t rb, g;
+	uint32_t rb, ag;
 
 	rb = (f & 0xff00ff) * a + (d & 0xff00ff) * (255 - a) + 0x800080;
 	rb = (rb + ((rb >> 8) & 0xff00ff)) >> 8 & 0xff00ff;
-	g = (f & 0xff00) * a + (d & 0xff00) * (255 - a) + 0x8000;
-	g = (g + (g >> 8)) >> 8 & 0xff00;
-	return 0xff000000 | rb | g;
+	ag = (f >> 8 & 0xff00ff) * a + (d >> 8 & 0xff00ff) * (255 - a) + 0x800080;
+	ag = (ag + ((ag >> 8) & 0xff00ff)) & 0xff00ff00;
+	return solid | rb | ag;
 }
 
 #if defined(__x86_64__) && defined(__GNUC__)
@@ -337,10 +379,10 @@ wmaskrow_avx2(uint32_t *p, const unsigned char *m, int n, uint32_t f)
 {
 	const __m256i low = _mm256_set1_epi32(0xff00ff), half = _mm256_set1_epi16(0x80);
 	const __m256i frb = _mm256_set1_epi32((int)(f & 0xff00ff));
-	const __m256i fg = _mm256_set1_epi32((int)(f >> 8 & 0xff));
-	const __m256i top = _mm256_set1_epi32((int)0xff000000), full = _mm256_set1_epi16(255);
+	const __m256i fag = _mm256_set1_epi32((int)(f >> 8 & 0xff00ff));
+	const __m256i top = _mm256_set1_epi32((int)solid), full = _mm256_set1_epi16(255);
 	const __m256i nth = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
-	__m256i a, k, d, rb, g, some;
+	__m256i a, k, d, rb, ag, some;
 	uint64_t cov;
 	int i;
 
@@ -364,11 +406,11 @@ wmaskrow_avx2(uint32_t *p, const unsigned char *m, int n, uint32_t f)
 		d = _mm256_maskload_epi32((const int *)p, some);
 		rb = _mm256_add_epi16(_mm256_add_epi16(_mm256_mullo_epi16(frb, a),
 				_mm256_mullo_epi16(_mm256_and_si256(d, low), k)), half);
-		g = _mm256_add_epi16(_mm256_add_epi16(_mm256_mullo_epi16(fg, a),
+		ag = _mm256_add_epi16(_mm256_add_epi16(_mm256_mullo_epi16(fag, a),
 				_mm256_mullo_epi16(_mm256_and_si256(_mm256_srli_epi32(d, 8), low), k)), half);
 		rb = _mm256_srli_epi16(_mm256_add_epi16(rb, _mm256_srli_epi16(rb, 8)), 8);
-		g = _mm256_slli_epi32(_mm256_srli_epi16(_mm256_add_epi16(g, _mm256_srli_epi16(g, 8)), 8), 8);
-		_mm256_maskstore_epi32((int *)p, some, _mm256_or_si256(top, _mm256_or_si256(rb, g)));
+		ag = _mm256_andnot_si256(low, _mm256_add_epi16(ag, _mm256_srli_epi16(ag, 8)));
+		_mm256_maskstore_epi32((int *)p, some, _mm256_or_si256(top, _mm256_or_si256(rb, ag)));
 	}
 }
 #endif
@@ -434,7 +476,7 @@ XftDrawGlyphFontSpec(XftDraw *d, const XftColor *c,
 #endif
 	{
 		/* the corner of what is drawn in is of the background, as a rule */
-		bg = bits[(size_t)cy0 * win.w + cx0] | 0xff000000;
+		bg = bits[(size_t)cy0 * win.w + cx0] | solid;
 		lut = wlut(fg, bg);
 	}
 
@@ -469,7 +511,7 @@ XftDrawGlyphFontSpec(XftDraw *d, const XftColor *c,
 			for (x = 0; x < x1 - x0; x++) {
 				if (!(a = m[x]))
 					continue;
-				dpx = p[x] | 0xff000000;
+				dpx = p[x] | solid;
 				p[x] = dpx == bg ? lut->px[a] : wblend(fg, dpx, a);
 			}
 		}

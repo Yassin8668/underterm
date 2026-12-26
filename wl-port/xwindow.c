@@ -66,6 +66,9 @@ typedef struct {
 	struct wl_seat *seat;
 	struct xdg_wm_base *wmbase;
 	struct zxdg_decoration_manager_v1 *decomgr;
+	struct ext_background_effect_manager_v1 *blurmgr;
+	struct ext_background_effect_surface_v1 *blur;
+	int blurred;
 	struct wp_viewporter *viewporter;
 	struct wp_fractional_scale_manager_v1 *fracmgr;
 	struct wl_data_device_manager *ddm;

@@ -614,6 +614,8 @@ static struct setting {
 	{ "align-x",           SET_INT,     &anysize_halign, 0, 100 },
 	{ "align-y",           SET_INT,     &anysize_valign, 0, 100 },
 	{ "title-bar",         SET_BOOL,    &titlebar },
+	{ "background-opacity", SET_FLOAT,  &bgopacity, 0, 1 },
+	{ "background-blur",   SET_BOOL,    &bgblur },
 	{ "scrollback",        SET_INT,     &scrollback, 0, 10000000 },
 	{ "wheel-lines",       SET_INT,     &wheellines, 1, 1000 },
 	{ "word-delimiters",   SET_CHARS,   &worddelimiters },

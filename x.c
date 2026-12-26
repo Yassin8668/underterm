@@ -225,6 +225,10 @@ static int scrollbar = 1;
 #endif
 /* one of our own where the desktop gives none (GNOME; Wayland only) */
 static int titlebar = 1;
+/* how much of the background is not seen through, 0 to 1, and whether what is
+ * behind it is blurred (Wayland only) */
+static float bgopacity = 1;
+static int bgblur = 0;
 /* what opens a link that is Ctrl+clicked (the address is its argument) */
 static char *linkopen = "xdg-open";
 /* rows a notch of the wheel moves the view by; 0: as config.h has it */
@@ -234,6 +238,9 @@ static int wheellines = 0;
 static int drawpass = 0;
 static void xdrawoneimagecell(Glyph, int x, int y);
 static void xclear(int, int, int, int);
+#ifndef WAYLAND
+#define XftDrawBackground XftDrawRect
+#endif
 static int xgeommasktogravity(int);
 static int ximopen(Display *);
 static void ximinstantiate(Display *, XPointer, XPointer);
@@ -1690,7 +1697,7 @@ void
 xclear(int x1, int y1, int x2, int y2)
 {
 	xstale(x1, y1, x2, y2);
-	XftDrawRect(xw.draw,
+	XftDrawBackground(xw.draw,
 			&dc.col[IS_SET(MODE_REVERSE)? defaultfg : defaultbg],
 			x1, y1, x2-x1, y2-y1);
 }
@@ -3253,7 +3260,7 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 
 	/* Clean up the region we want to draw to. */
 	xstale(winx, winy, winx + width, winy + win.ch);
-	XftDrawRect(xw.draw, bg, winx, winy, width, win.ch);
+	XftDrawBackground(xw.draw, bg, winx, winy, width, win.ch);
 	if (drawpass == 1)
 		return;
 text:
@@ -3293,8 +3300,9 @@ text:
 	/* The total thickness of an undercurl. */
 	int curlh = thick * 2 + roundf(fthick * 0.75);
 
-	/* Render the underline before the glyphs. */
-	if (base.mode & ATTR_UNDERLINE) {
+	/* Render the underline before the glyphs. (What is hidden has the colour
+	 * of the background, and would be seen on one that is not opaque.) */
+	if (base.mode & ATTR_UNDERLINE && (fg != bg || decorcolor != DECOR_DEFAULT_COLOR)) {
 		uint32_t style = tgetdecorstyle(&base);
 		int liney = winy + dc.font.ascent + gap;
 		/* Adjust liney to guarantee that a single underline fits. */
@@ -3321,10 +3329,11 @@ text:
 	}
 
 	/* Render the glyphs. */
-	xdrawspecs(fg, specs, len);
+	if (fg != bg)
+		xdrawspecs(fg, specs, len);
 
 	/* Render strikethrough. Alway use the fg color. */
-	if (base.mode & ATTR_STRUCK) {
+	if (base.mode & ATTR_STRUCK && fg != bg) {
 		XftDrawRect(xw.draw, fg, winx, winy + 2 * dc.font.ascent / 3,
 			    width, thick);
 	}

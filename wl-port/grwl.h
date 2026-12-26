@@ -242,6 +242,10 @@ int grwl_pending(int y, int *x1, int *x2, uint32_t *c);
 /* text is to be drawn over the pictures now put off */
 int grwl_textover;
 
+/* set in every pixel of the window: 0 for one that is seen through */
+static uint32_t grwl_top = 0xff000000;
+void grwl_seethrough(int);
+
 /* b over a by f of 256, the four channels of a pixel at once */
 static inline uint32_t
 grwl_lerp(uint32_t a, uint32_t b, uint32_t f)
@@ -264,7 +268,7 @@ grwl_put(uint32_t *o, uint32_t px)
 	if (a == 255)
 		*o = px;
 	else if (a)
-		*o = 0xff000000 | (px + grwl_lerp(*o, 0, a + (a >> 7)));
+		*o = grwl_top | (px + grwl_lerp(*o, 0, a + (a >> 7)));
 }
 
 /* A row of pixels over what the window holds, each as grwl_put does it
@@ -275,14 +279,14 @@ grwl_over_row(uint32_t *o, const uint32_t *s, int n, uint32_t solid)
 	int x = 0;
 #ifdef __SSE2__
 	const __m128i zero = _mm_setzero_si128();
-	const __m128i full = _mm_set1_epi32(255), top = _mm_set1_epi32((int)0xff000000);
+	const __m128i full = _mm_set1_epi32(255), top = _mm_set1_epi32((int)grwl_top);
 	const __m128i c256 = _mm_set1_epi32(256);
 	__m128i p, a, k, d, lo, hi, r, none;
 
 	for (; x + 4 <= n; x += 4) {
 		p = _mm_loadu_si128((const __m128i *)(s + x));
 		if (solid) {
-			_mm_storeu_si128((__m128i *)(o + x), _mm_or_si128(p, top));
+			_mm_storeu_si128((__m128i *)(o + x), _mm_or_si128(p, _mm_set1_epi32((int)solid)));
 			continue;
 		}
 		a = _mm_srli_epi32(p, 24);
@@ -323,13 +327,13 @@ grwl_over_row_const_avx2(uint32_t *o, const uint32_t *s, int n, uint32_t c,
 		int past)
 {
 	const __m256i zero = _mm256_setzero_si256();
-	const __m256i top = _mm256_set1_epi32((int)0xff000000);
-	const __m256i c256 = _mm256_set1_epi16(256), high = _mm256_set1_epi32(0xff00);
+	const __m256i top = _mm256_set1_epi32((int)grwl_top);
+	const __m256i c256 = _mm256_set1_epi16(256), high = _mm256_set1_epi32((int)0xff00ff00);
 	/* a pixel's alpha in both of its 16-bit halves */
 	const __m256i alpha = _mm256_broadcastsi128_si256(_mm_setr_epi8(
 			3, -1, 3, -1, 7, -1, 7, -1, 11, -1, 11, -1, 15, -1, 15, -1));
 	const __m256i rb = _mm256_set1_epi32((int)(c & 0xff00ff));
-	const __m256i g = _mm256_set1_epi32((int)(c >> 8 & 0xff));
+	const __m256i ag = _mm256_set1_epi32((int)(c >> 8 & 0xff00ff));
 	__m256i p, a, k, r;
 	uint32_t px, q;
 	int x = 0;
@@ -338,7 +342,7 @@ grwl_over_row_const_avx2(uint32_t *o, const uint32_t *s, int n, uint32_t c,
 		px = s[x];
 		q = px >> 24;
 		o[x] = q == 255 ? px : !q ? c
-			: 0xff000000 | (px + grwl_lerp(c, 0, q + (q >> 7)));
+			: grwl_top | (px + grwl_lerp(c, 0, q + (q >> 7)));
 	}
 	for (; x + 8 <= n; x += 8) {
 		p = _mm256_loadu_si256((const __m256i *)(s + x));
@@ -346,7 +350,7 @@ grwl_over_row_const_avx2(uint32_t *o, const uint32_t *s, int n, uint32_t c,
 		/* what is under keeps (256 - f) / 256, f = a + (a >> 7) */
 		k = _mm256_sub_epi16(c256, _mm256_add_epi16(a, _mm256_srli_epi16(a, 7)));
 		r = _mm256_or_si256(_mm256_srli_epi16(_mm256_mullo_epi16(rb, k), 8),
-				_mm256_and_si256(_mm256_mullo_epi16(g, k), high));
+				_mm256_and_si256(_mm256_mullo_epi16(ag, k), high));
 		/* a clear pixel adds nothing, whatever its colour says */
 		p = _mm256_andnot_si256(_mm256_cmpeq_epi32(a, zero), p);
 		r = _mm256_or_si256(_mm256_add_epi8(r, p), top);
@@ -359,7 +363,7 @@ grwl_over_row_const_avx2(uint32_t *o, const uint32_t *s, int n, uint32_t c,
 }
 #endif
 
-/* The same over one colour c (opaque) that the window does not hold yet:
+/* The same over one colour c that the window does not hold yet:
  * what painting c and then grwl_over_row would leave. */
 static void
 grwl_over_row_const(uint32_t *o, const uint32_t *s, int n, uint32_t solid,
@@ -377,7 +381,7 @@ grwl_over_row_const(uint32_t *o, const uint32_t *s, int n, uint32_t solid,
 #endif
 #ifdef __SSE2__
 	const __m128i zero = _mm_setzero_si128();
-	const __m128i full = _mm_set1_epi32(255), top = _mm_set1_epi32((int)0xff000000);
+	const __m128i full = _mm_set1_epi32(255), top = _mm_set1_epi32((int)grwl_top);
 	const __m128i c256 = _mm_set1_epi32(256);
 	const __m128i d = _mm_set1_epi32((int)c);
 	const __m128i dlo = _mm_unpacklo_epi8(d, zero), dhi = _mm_unpackhi_epi8(d, zero);
@@ -386,7 +390,7 @@ grwl_over_row_const(uint32_t *o, const uint32_t *s, int n, uint32_t solid,
 	for (; x + 4 <= n; x += 4) {
 		p = _mm_loadu_si128((const __m128i *)(s + x));
 		if (solid) {
-			_mm_storeu_si128((__m128i *)(o + x), _mm_or_si128(p, top));
+			_mm_storeu_si128((__m128i *)(o + x), _mm_or_si128(p, _mm_set1_epi32((int)solid)));
 			continue;
 		}
 		av = _mm_srli_epi32(p, 24);
@@ -412,7 +416,7 @@ grwl_over_row_const(uint32_t *o, const uint32_t *s, int n, uint32_t solid,
 		px = s[x] | solid;
 		a = px >> 24;
 		o[x] = a == 255 ? px : !a ? c
-			: 0xff000000 | (px + grwl_lerp(c, 0, a + (a >> 7)));
+			: grwl_top | (px + grwl_lerp(c, 0, a + (a >> 7)));
 	}
 }
 
@@ -734,4 +738,10 @@ grwl_frame(pixman_image_t *dst, int x, int y, int w, int h, uint32_t color)
 		if (b[i].x1 < b[i].x2 && b[i].y1 < b[i].y2)
 			pixman_image_fill_boxes(PIXMAN_OP_SRC, dst, &c, 1, &b[i]);
 	}
+}
+
+void
+grwl_seethrough(int on)
+{
+	grwl_top = on ? 0 : 0xff000000;
 }

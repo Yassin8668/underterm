@@ -40,7 +40,6 @@ static struct {
 } tb = { .caps = ~0 };
 
 static void tlclose(void *, struct xdg_toplevel *);
-static uint32_t wbackground(void);
 
 /* The height of the bar there is now. */
 static int
@@ -417,7 +416,7 @@ tblayer(struct wl_surface **s, struct wl_subsurface **sub, struct wp_viewport **
 static int
 tbstale(TbLook *l)
 {
-	Color *fg = &dc.col[IS_SET(MODE_REVERSE) ? defaultbg : defaultfg];
+	Color *fg = &dc.col[IS_SET(MODE_REVERSE) ? defaultbg : defaultfg], *bg;
 
 	memset(l, 0, sizeof(*l));
 	if (!tb.can)
@@ -431,7 +430,8 @@ tbstale(TbLook *l)
 		l->hot = tb.hot == TB_MOVE ? TB_NONE : tb.hot;
 		l->held = tb.held == TB_MOVE ? TB_NONE : tb.held;
 		l->caps = tb.caps;
-		l->bg = wbackground() | 0xff000000;
+		bg = &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg];
+		l->bg = bg->pixel | 0xff000000;
 		l->fg = 0xff000000 | (fg->color.red >> 8) << 16 |
 		        (fg->color.green >> 8) << 8 | fg->color.blue >> 8;
 		l->title = tb.ntitle;

@@ -531,8 +531,7 @@ wblank(uint32_t color)
 static uint32_t
 wbackground(void)
 {
-	return dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg].pixel
-			| 0xff000000;
+	return wpixel(&dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg]);
 }
 
 /* Pixel rows y0 to y1 of back show the latest picture. */
@@ -654,7 +653,7 @@ xdrawline_back(Line line, int x1, int y1, int x2)
 		wsync(y, end);
 		wdamage(y, end);
 		if (px1 < MIN(had, px2))
-			XftDrawRect(xw.draw, &dc.col[IS_SET(MODE_REVERSE) ?
+			XftDrawBackground(xw.draw, &dc.col[IS_SET(MODE_REVERSE) ?
 					defaultfg : defaultbg], px1, y,
 					MIN(had, px2) - px1, end - y);
 	} else {
@@ -934,8 +933,9 @@ wdmaask(WBuf *b, int h)
 	p = b->dmareq = zwp_linux_dmabuf_v1_create_params(xw.dmabuf);
 	zwp_linux_buffer_params_v1_add_listener(p, &dmalistener, b);
 	zwp_linux_buffer_params_v1_add(p, b->dmafd, 0, 0, win.w * 4, 0, 0);
-	/* DRM_FORMAT_XRGB8888 */
-	zwp_linux_buffer_params_v1_create(p, win.w, h, 0x34325258, 0);
+	/* DRM_FORMAT_XRGB8888 or ARGB8888 */
+	zwp_linux_buffer_params_v1_create(p, win.w, h,
+			solid ? 0x34325258 : 0x34325241, 0);
 	return 1;
 }
 
@@ -1190,41 +1190,128 @@ wbufrows(WBuf *b, int h)
 		wl_buffer_destroy(b->buf);
 	pool = wl_shm_create_pool(xw.shm, b->fd, b->size);
 	b->buf = wl_shm_pool_create_buffer(pool, 0, win.w, h, win.w * 4,
-			WL_SHM_FORMAT_XRGB8888);
+			solid ? WL_SHM_FORMAT_XRGB8888 : WL_SHM_FORMAT_ARGB8888);
 	b->bufh = h;
 	wl_shm_pool_destroy(pool);
 	wl_buffer_add_listener(b->buf, &wbuflistener, NULL);
 }
 
-/* The window itself is a dot of the blank colour, from its next frame on. */
+/* A buffer of one pixel. */
+static struct wl_buffer *
+wdotbuf(uint32_t color)
+{
+	struct wl_shm_pool *pool;
+	struct wl_buffer *b;
+	int fd;
+
+	if ((fd = memfd_create("underterm-dot", MFD_CLOEXEC)) < 0)
+		return NULL;
+	if (write(fd, &color, 4) != 4) {
+		close(fd);
+		return NULL;
+	}
+	pool = wl_shm_create_pool(xw.shm, fd, 4);
+	b = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4, color >> 24 == 0xff ?
+			WL_SHM_FORMAT_XRGB8888 : WL_SHM_FORMAT_ARGB8888);
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	return b;
+}
+
+/* The window itself is a dot of the blank colour, from its next frame on; one
+ * that is seen through a dot of nothing (see wbelow). */
 static int
 wdot(void)
 {
-	struct wl_shm_pool *pool;
-	int fd;
+	struct wl_buffer *b;
+	uint32_t color = solid ? xw.blank : 0;
 
-	if (xw.doton && xw.dotcolor == xw.blank)
+	if (xw.doton && xw.dotcolor == color)
 		return 1;
-	if (!xw.dot || xw.dotcolor != xw.blank) {
-		if ((fd = memfd_create("underterm-dot", MFD_CLOEXEC)) < 0)
+	if (!xw.dot || xw.dotcolor != color) {
+		if (!(b = wdotbuf(color)))
 			return 0;
-		if (write(fd, &xw.blank, 4) != 4) {
-			close(fd);
-			return 0;
-		}
 		if (xw.dot)
 			wl_buffer_destroy(xw.dot);
-		pool = wl_shm_create_pool(xw.shm, fd, 4);
-		xw.dot = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4,
-				WL_SHM_FORMAT_XRGB8888);
-		wl_shm_pool_destroy(pool);
-		close(fd);
-		xw.dotcolor = xw.blank;
+		xw.dot = b;
+		xw.dotcolor = color;
 	}
 	wl_surface_attach(xw.surface, xw.dot, 0, 0);
 	wl_surface_damage_buffer(xw.surface, 0, 0, 1, 1);
 	xw.doton = 1;
 	return 1;
+}
+
+/*
+ * What is under the first h pixel rows of a window that is seen through:
+ * those have the background in them, and with the window's dot under them too
+ * they would be darker than the rest. So the rest has a layer of its own, a
+ * pixel of the blank colour. Its edge is on a whole unit, as the band's is.
+ */
+static void
+wbelow(int h)
+{
+	static struct wl_surface *s;
+	static struct wl_subsurface *sub;
+	static struct wp_viewport *port;
+	static struct wl_buffer *buf;
+	static uint32_t color;
+	static int on, y, w, len;
+	int from = 0, to = h, at, n, want = !solid && h < win.h;
+
+	if (!want && !on)
+		return;
+	wunits(&from, &to, &at, &n);
+	if (want && on && color == xw.blank && y == n && w == xw.lw && len == xw.lh - n)
+		return;
+	if (!s)
+		wlayer(&s, &sub, &port);
+	if (want && (!buf || color != xw.blank)) {
+		if (buf)
+			wl_buffer_destroy(buf);
+		buf = wdotbuf(color = xw.blank);
+	}
+	on = want && xw.lh > n;
+	if (on) {
+		y = n;
+		w = xw.lw;
+		len = xw.lh - n;
+		wl_subsurface_set_position(sub, 0, y);
+		wp_viewport_set_destination(port, w, len);
+	}
+	wl_surface_attach(s, on ? buf : NULL, 0, 0);
+	wl_surface_damage_buffer(s, 0, 0, 1, 1);
+	wl_surface_commit(s);
+}
+
+/* The desktop is asked to blur what is behind the window, or no more to: once,
+ * for all of it, whatever its size will be. */
+static void
+wblur(void)
+{
+	struct wl_region *all;
+	int want = !solid && bgblur;
+
+	if (!xw.blurmgr || want == xw.blurred)
+		return;
+	xw.blurred = want;
+	if (!xw.blur)
+		xw.blur = ext_background_effect_manager_v1_get_background_effect(
+				xw.blurmgr, xw.surface);
+	all = wl_compositor_create_region(xw.compositor);
+	wl_region_add(all, 0, 0, 1 << 20, 1 << 20);
+	ext_background_effect_surface_v1_set_blur_region(xw.blur, want ? all : NULL);
+	wl_region_destroy(all);
+}
+
+/* The settings say how much is seen through the window: before its buffers
+ * are made. */
+static void
+wopacity(void)
+{
+	solid = bgopacity < 1 ? 0 : 0xff000000;
+	grwl_seethrough(!solid);
+	wblur();
 }
 
 /* The layer shows the first h pixel rows of the window from this buffer. */
@@ -1304,7 +1391,8 @@ wbufnew(WBuf *b)
 	fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK);
 	b->fd = fd;
 have:
-	b->img = pixman_image_create_bits_no_clear(PIXMAN_x8r8g8b8, win.w, win.h,
+	b->img = pixman_image_create_bits_no_clear(solid ? PIXMAN_x8r8g8b8 :
+			PIXMAN_a8r8g8b8, win.w, win.h,
 			b->data, win.w * 4);
 	b->stale = xmalloc(win.h);
 	memset(b->stale, 0, win.h);
@@ -1721,6 +1809,7 @@ xfinishdraw(void)
 		memset(xw.unseen, 0, win.h);
 		wbufrows(b, h);
 	}
+	wbelow(h);
 	s = xw.surface;
 	if (h < win.h) {
 		wtop(b->buf, h);
@@ -2694,6 +2783,8 @@ regglobal(void *data, struct wl_registry *r, uint32_t name, const char *iface,
 		xw.seat = wl_registry_bind(r, name, &wl_seat_interface, MIN(ver, 8));
 	else if (!strcmp(iface, zxdg_decoration_manager_v1_interface.name))
 		xw.decomgr = wl_registry_bind(r, name, &zxdg_decoration_manager_v1_interface, 1);
+	else if (!strcmp(iface, ext_background_effect_manager_v1_interface.name))
+		xw.blurmgr = wl_registry_bind(r, name, &ext_background_effect_manager_v1_interface, 1);
 	else if (!strcmp(iface, wp_viewporter_interface.name))
 		xw.viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
 	else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name))
@@ -2728,6 +2819,7 @@ wluserfiles(void)
 		return;
 	reloaduserfiles(what);
 	if (what & 2) {
+		wopacity();
 		wllengths();
 		xresetcursor();
 		if (!blinktimeout) /* text it had just hidden is seen again */
@@ -2800,6 +2892,7 @@ xinit(int cols, int rows)
 
 	/* the window */
 	xw.surface = wl_compositor_create_surface(xw.compositor);
+	wopacity();
 	xw.xsurface = xdg_wm_base_get_xdg_surface(xw.wmbase, xw.surface);
 	xdg_surface_add_listener(xw.xsurface, &xslistener, NULL);
 	xw.toplevel = xdg_surface_get_toplevel(xw.xsurface);

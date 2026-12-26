@@ -40,6 +40,12 @@
 # a title bar with buttons where the desktop gives windows none, as GNOME does
 # (Wayland; other desktops have their own say)
 #title-bar = true
+# how much of the background is solid: 1 all of it, 0.85 lets some of what is
+# behind the window through, 0 is clear. Text, pictures and cells with a
+# background of their own stay solid (Wayland)
+#background-opacity = 1
+# what is seen through it is blurred, by desktops that can (ext-background-effect)
+#background-blur = false
 
 # ---- scrollback, mouse and clipboard ----
 

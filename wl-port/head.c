@@ -47,6 +47,7 @@
 
 #include "xdg-shell.h"
 #include "xdg-decoration-unstable-v1.h"
+#include "ext-background-effect-v1.h"
 #include "viewporter.h"
 #include "fractional-scale-v1.h"
 #include "primary-selection-unstable-v1.h"
@@ -76,6 +77,8 @@ typedef struct { unsigned long pixel; XRenderColor color; } XftColor;
 typedef struct { short x, y; unsigned short width, height; } XRectangle;
 typedef struct { short xOff; } XGlyphInfo;
 typedef struct { int unused; } XftDraw;
+
+void grwl_seethrough(int); /* grwl.h: the window's pixels keep their alpha */
 
 /* a glyph as it is put on the window */
 typedef struct {
