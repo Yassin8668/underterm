@@ -1781,6 +1781,9 @@ ttyresize(int tw, int th)
 void
 ttyhangup(void)
 {
+	/* we are about to exit: that the shell does is no news, and sigchld in
+	 * the middle of our exit called exit again, which could hang */
+	signal(SIGCHLD, SIG_IGN);
 	/* Send SIGHUP to shell */
 	kill(pid, SIGHUP);
 }
