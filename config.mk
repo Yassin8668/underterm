@@ -1,5 +1,5 @@
 # underterm version
-VERSION = 1.3.5
+VERSION = 1.3.6
 
 # Customize below to fit your system
 

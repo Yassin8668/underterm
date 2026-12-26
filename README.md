@@ -95,8 +95,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.3.5-linux-x86_64.tar.xz
-underterm-1.3.5-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.3.6-linux-x86_64.tar.xz
+underterm-1.3.6-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -119,6 +119,8 @@ sudo make install
 | X11 | Xlib, Xft, Xrender, Xext, xcb, xcb-shm, imlib2, fontconfig, freetype, HarfBuzz, zlib |
 
 GNOME draws no title bar for Wayland programs, so there underterm has its own, in the colours of the text: buttons to hide, maximize and close, dragging, a double click, the window menu on the right button, and the edges to resize by. `title-bar = false` takes it away. Desktops that have their own keep them. The icon comes with `install.sh` or `make install` (GNOME may need a few seconds to see it): a program only unpacked and started has none there.
+
+`background-opacity = 0.85` lets some of what is behind the window through its background; text, pictures and cells with a background of their own stay solid. `background-blur = true` asks the desktop to blur it, which those with ext-background-effect do, niri 26.04 for one (there it is the wallpaper that shows, unless a window rule has `background-effect { xray false; }`); GNOME does not. Both are for Wayland, open windows follow at once, and they cost no more memory or processor time in underterm.
 
 `make install` also installs the terminal description `underterm.info` (with `tic` from ncurses), a desktop entry and an icon.
 
