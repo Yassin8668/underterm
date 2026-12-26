@@ -1150,7 +1150,7 @@ xlayer(uint32_t image_id, uint32_t placement_id, int x, int y, int cols,
 		wlayer(&xw.laysurface, &xw.laysub, &xw.layport);
 	}
 	/* (it may reach past the window by less than a unit) */
-	xdg_surface_set_window_geometry(xw.xsurface, 0, 0, xw.lw, xw.lh);
+	wgeometry();
 	wl_subsurface_set_position(xw.laysub, ux, uy);
 	wp_viewport_set_source(xw.layport, wl_fixed_from_int(mx - (wx - x0)),
 			wl_fixed_from_int(my - (wy - y0)),
@@ -1513,8 +1513,7 @@ xresize(int col, int row)
 		xw.lh = (win.h * 120 + xw.scale - 1) / xw.scale;
 	if (xw.viewport)
 		wp_viewport_set_destination(xw.viewport, xw.lw, xw.lh);
-	if (xw.laysurface)
-		xdg_surface_set_window_geometry(xw.xsurface, 0, 0, xw.lw, xw.lh);
+	wgeometry();
 
 	/* resize to new width */
 	xw.specbuf = xrealloc(xw.specbuf, col * sizeof(GlyphFontSpec));
@@ -1531,10 +1530,12 @@ wlsize(int lw, int lh, int force)
 
 	if (lw > 0 && lh > 0) {
 		xw.lw = lw;
-		xw.lh = lh;
+		xw.lwhole = lh;
 		xw.given = 1;
 	}
 	if (xw.given) {
+		/* (our title bar is part of what the compositor counts) */
+		xw.lh = MAX(xw.lwhole - tbheight(), 1);
 		w = (xw.lw * xw.scale + 60) / 120;
 		h = (xw.lh * xw.scale + 60) / 120;
 	} else {
@@ -1672,6 +1673,7 @@ xfinishdraw(void)
 	xw.same = NULL;
 	if ((!xw.dmgany && !xw.laychange) || !xw.configured || b->busy)
 		return;
+	tbupdate();
 	/* (a video's layer is over a window with a picture of its own) */
 	if (xw.lay)
 		wneed(win.h);
@@ -1755,6 +1757,24 @@ xfinishdraw(void)
 	xw.gave = NULL;
 }
 
+/* The title bar changed and the window under it did not. */
+static void
+tbshow(void)
+{
+	TbLook l;
+
+	if (!tbstale(&l) || (!xw.sent && !xw.gave && !xw.front))
+		return;
+	if (xw.framecb) {
+		xw.wantdraw = 1;
+		return;
+	}
+	tbupdate();
+	xw.framecb = wl_surface_frame(xw.surface);
+	wl_callback_add_listener(xw.framecb, &framelistener, NULL);
+	wl_surface_commit(xw.surface);
+}
+
 void
 xhints(void)
 {
@@ -1777,8 +1797,9 @@ xsettitle(char *p)
 	DEFAULT(p, opt_title);
 	if (p[0] == '\0')
 		p = opt_title;
-	if (xw.toplevel)
-		xdg_toplevel_set_title(xw.toplevel, p);
+	tbtitle(p);
+	if (!xw.ttyup)
+		tbtell();
 }
 
 /* The cursor is somewhere else: the input method shows its window there. */
@@ -2324,10 +2345,15 @@ ptrcursor(void)
 {
 	struct wl_cursor *c;
 	struct wl_cursor_image *img;
+	const char *name = bar.hover ? "default" : "text";
+	const char *old = bar.hover ? "left_ptr" : "xterm";
+	uint32_t shape = 0;
 
+	if (tb.at)
+		shape = tbcursor(&name, &old);
 	if (xw.shapedev) {
 		wp_cursor_shape_device_v1_set_shape(xw.shapedev, xw.ptrserial,
-				bar.hover ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT :
+				shape ? shape : bar.hover ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT :
 				hover.on ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER
 				         : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT);
 		return;
@@ -2338,10 +2364,8 @@ ptrcursor(void)
 	}
 	if (!xw.cursortheme)
 		return;
-	if (!(c = wl_cursor_theme_get_cursor(xw.cursortheme,
-			bar.hover ? "default" : "text")) &&
-	    !(c = wl_cursor_theme_get_cursor(xw.cursortheme,
-			bar.hover ? "left_ptr" : "xterm")))
+	if (!(c = wl_cursor_theme_get_cursor(xw.cursortheme, name)) &&
+	    !(c = wl_cursor_theme_get_cursor(xw.cursortheme, old)))
 		return;
 	img = c->images[0];
 	wl_surface_attach(xw.cursorsurface, wl_cursor_image_get_buffer(img), 0, 0);
@@ -2356,6 +2380,13 @@ ptrenter(void *data, struct wl_pointer *p, uint32_t serial,
 		struct wl_surface *s, wl_fixed_t x, wl_fixed_t y)
 {
 	xw.ptrserial = serial;
+	if (s && (s == tb.bar || s == tb.edge)) {
+		tbenter(s == tb.bar ? TB_BAR : TB_EDGE,
+				wl_fixed_to_double(x), wl_fixed_to_double(y));
+		ptrcursor();
+		return;
+	}
+	tb.at = TB_WINDOW;
 	xw.px = wl_fixed_to_double(x) * xw.scale / 120;
 	xw.py = wl_fixed_to_double(y) * xw.scale / 120;
 	xw.inside = 1;
@@ -2369,6 +2400,10 @@ static void
 ptrleave(void *data, struct wl_pointer *p, uint32_t serial,
 		struct wl_surface *s)
 {
+	if (tb.at) {
+		tbleave();
+		return;
+	}
 	if (hover.on) {
 		xlinkhover(0, 0, 0);
 		xw.need = 1;
@@ -2382,6 +2417,12 @@ static void
 ptrmotion(void *data, struct wl_pointer *p, uint32_t time, wl_fixed_t x,
 		wl_fixed_t y)
 {
+	if (tb.at) {
+		tbmotion(wl_fixed_to_double(x), wl_fixed_to_double(y));
+		if (tb.at == TB_EDGE)
+			ptrcursor();
+		return;
+	}
 	xw.px = wl_fixed_to_double(x) * xw.scale / 120;
 	xw.py = wl_fixed_to_double(y) * xw.scale / 120;
 	ptrevent(MotionNotify, 0, time);
@@ -2395,6 +2436,10 @@ ptrbutton(void *data, struct wl_pointer *p, uint32_t serial, uint32_t time,
 		: button == BTN_RIGHT ? Button3
 		: button >= BTN_SIDE && button <= BTN_TASK ? 8 + button - BTN_SIDE : 0;
 
+	if (tb.at) {
+		tbclick(serial, time, button, state == WL_POINTER_BUTTON_STATE_PRESSED);
+		return;
+	}
 	if (!b)
 		return;
 	xw.serial = serial;
@@ -2445,6 +2490,8 @@ ptrframe(void *data, struct wl_pointer *p)
 {
 	int steps;
 
+	if (tb.at)
+		xw.axis = xw.axis120 = 0;
 	if (xw.axis120) {
 		xw.wheel += xw.axis120;
 		steps = xw.wheel / 120;
@@ -2557,11 +2604,14 @@ tlconfigure(void *data, struct xdg_toplevel *t, int32_t w, int32_t h,
 
 	xw.pw = w;
 	xw.ph = h;
-	xw.covers = 0;
+	xw.covers = tb.full = tb.max = 0;
 	wl_array_for_each(s, states) {
+		tb.full |= *s == XDG_TOPLEVEL_STATE_FULLSCREEN;
+		tb.max |= *s == XDG_TOPLEVEL_STATE_MAXIMIZED;
 		if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN || *s == XDG_TOPLEVEL_STATE_MAXIMIZED)
 			xw.covers = 1;
 	}
+	xw.need = MAX(xw.need, 1);
 }
 
 static void
@@ -2581,6 +2631,13 @@ tlbounds(void *data, struct xdg_toplevel *t, int32_t w, int32_t h)
 static void
 tlcaps(void *data, struct xdg_toplevel *t, struct wl_array *caps)
 {
+	uint32_t *c;
+
+	tb.caps = 1 << TB_CLOSE;
+	wl_array_for_each(c, caps) {
+		tb.caps |= *c == XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE ? 1 << TB_MAX :
+		           *c == XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE ? 1 << TB_MIN : 0;
+	}
 }
 
 static const struct xdg_toplevel_listener tllistener = {
@@ -2754,6 +2811,10 @@ xinit(int cols, int rows)
 			zxdg_decoration_manager_v1_get_toplevel_decoration(
 				xw.decomgr, xw.toplevel),
 			ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	else if (xw.subcompositor && xw.viewporter)
+		tb.can = 1;
+	if (tb.can)
+		xdg_toplevel_set_min_size(xw.toplevel, 4 * TBBTN, 3 * TBH);
 	if (xw.fracmgr && xw.viewporter) {
 		wp_fractional_scale_v1_add_listener(
 			wp_fractional_scale_manager_v1_get_fractional_scale(
@@ -2931,6 +2992,7 @@ run(void)
 
 		/* idle detected or maxlatency exhausted -> draw */
 		timeout = -1;
+		tbtell();
 		if (blinktimeout && tattrset(ATTR_BLINK)) {
 			timeout = blinktimeout - TIMEDIFF(now, lastblink);
 			if (timeout <= 0) {
@@ -2947,6 +3009,7 @@ run(void)
 			redraw();
 		else
 			draw();
+		tbshow();
 		settled();
 		quiet = packing = 0;
 		if (TIMEDIFF(now, rested) > 30000) {

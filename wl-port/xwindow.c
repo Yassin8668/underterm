@@ -125,6 +125,7 @@ typedef struct {
 
 	int scale;              /* pixels to a unit of the compositor, in 120ths */
 	int lw, lh;             /* the size in units of the compositor */
+	int lwhole;             /* the height with a title bar of ours */
 	int given;              /* ... which the compositor chose */
 	int pw, ph;             /* the size of a configure not yet acknowledged */
 	int configured;

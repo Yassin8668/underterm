@@ -613,6 +613,7 @@ static struct setting {
 	{ "padding-y",         SET_INT,     &pady0, 0, 1000 },
 	{ "align-x",           SET_INT,     &anysize_halign, 0, 100 },
 	{ "align-y",           SET_INT,     &anysize_valign, 0, 100 },
+	{ "title-bar",         SET_BOOL,    &titlebar },
 	{ "scrollback",        SET_INT,     &scrollback, 0, 10000000 },
 	{ "wheel-lines",       SET_INT,     &wheellines, 1, 1000 },
 	{ "word-delimiters",   SET_CHARS,   &worddelimiters },

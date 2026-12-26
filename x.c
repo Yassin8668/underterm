@@ -223,6 +223,8 @@ static int scrollbar = 0; /* (a finger moves the text itself) */
 #else
 static int scrollbar = 1;
 #endif
+/* one of our own where the desktop gives none (GNOME; Wayland only) */
+static int titlebar = 1;
 /* what opens a link that is Ctrl+clicked (the address is its argument) */
 static char *linkopen = "xdg-open";
 /* rows a notch of the wheel moves the view by; 0: as config.h has it */
@@ -1700,7 +1702,7 @@ xhints(void)
 	if (!name)
 		name = xstrdup(termname);
 	XClassHint class = {opt_name ? opt_name : name,
-	                    opt_class ? opt_class : name};
+	                    opt_class ? opt_class : "underterm"};
 	XWMHints wm = {.flags = InputHint, .input = 1};
 	XSizeHints *sizeh;
 
@@ -4484,7 +4486,7 @@ run:
 		opt_cmd = argv;
 
 	if (!opt_title)
-		opt_title = (opt_line || !opt_cmd) ? "st" : opt_cmd[0];
+		opt_title = (opt_line || !opt_cmd) ? "underterm" : opt_cmd[0];
 
 	setlocale(LC_CTYPE, "");
 	XSetLocaleModifiers("");

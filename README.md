@@ -118,6 +118,8 @@ sudo make install
 | Wayland | wayland-client and wayland-cursor 1.21 or newer, wayland-protocols 1.32 or newer, wayland-scanner, xkbcommon, pixman, fontconfig, freetype, HarfBuzz, libpng, zlib; at build time also python3 and the Xlib headers (for key names; nothing of X is linked) |
 | X11 | Xlib, Xft, Xrender, Xext, xcb, xcb-shm, imlib2, fontconfig, freetype, HarfBuzz, zlib |
 
+GNOME draws no title bar for Wayland programs, so there underterm has its own, in the colours of the text: buttons to hide, maximize and close, dragging, a double click, the window menu on the right button, and the edges to resize by. `title-bar = false` takes it away. Desktops that have their own keep them. The icon comes with `install.sh` or `make install` (GNOME may need a few seconds to see it): a program only unpacked and started has none there.
+
 `make install` also installs the terminal description `underterm.info` (with `tic` from ncurses), a desktop entry and an icon.
 
 ### Android
@@ -155,7 +157,7 @@ mouse = back paste
 |---|---|
 | Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
 | Cursor | `cursor-shape`, `cursor-thickness` |
-| Window | `padding-x`, `padding-y`, `align-x`, `align-y` |
+| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar` |
 | Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-notice`, `clipboard-write`, `link-open` |
 | Drawing | `min-latency`, `max-latency`, `picture-memory`, `picture-files` |
 | Of windows opened from then on | `shell`, `term`, `columns`, `rows` |
