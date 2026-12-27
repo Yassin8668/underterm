@@ -98,8 +98,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.4.0-linux-x86_64.tar.xz
-underterm-1.4.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.5.0-linux-x86_64.tar.xz
+underterm-1.5.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -109,8 +109,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.4.0/underterm-1.4.0-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.4.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.5.0/underterm-1.5.0-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.5.0-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
@@ -130,6 +130,16 @@ nix profile install github:tarilka0gg/underterm
 ```
 
 In a flake it is `inputs.underterm.url = "github:tarilka0gg/underterm"` and `inputs.underterm.packages.${system}.default`.
+
+### Updating without closing anything
+
+```sh
+underterm --update
+```
+
+Every open `underterm` window goes on as the version you just installed: the same window in the same place, with the shell and the programs in it still running, its text, scrollback, images, title, zoom and clipboard. It takes a few hundredths of a second, and a program that prints meanwhile loses nothing. A selection on the screen goes.
+
+Only windows opened with 1.5.0 or newer can do this; it leaves the others alone and says how many there are. For now it is for Wayland: `underterm-x11` windows have to be closed and opened.
 
 ## Build
 

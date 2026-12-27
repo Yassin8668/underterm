@@ -151,6 +151,7 @@ static void
 ddoffer(void *data, struct wl_data_device *dd, struct wl_data_offer *o)
 {
 	wl_data_offer_add_listener(o, &offerlistener, NULL);
+	hotwin.server = MAX(hotwin.server, wl_proxy_get_id((struct wl_proxy *)o));
 }
 
 static void
@@ -263,6 +264,7 @@ psdoffer(void *data, struct zwp_primary_selection_device_v1 *d,
 		struct zwp_primary_selection_offer_v1 *o)
 {
 	zwp_primary_selection_offer_v1_add_listener(o, &priofferlistener, NULL);
+	hotwin.server = MAX(hotwin.server, wl_proxy_get_id((struct wl_proxy *)o));
 }
 
 static void
@@ -1840,6 +1842,7 @@ xfinishdraw(void)
 	xw.sent = h;
 	xw.framecb = wl_surface_frame(xw.surface);
 	wl_callback_add_listener(xw.framecb, &framelistener, NULL);
+	hotfirst();
 	wl_surface_commit(xw.surface);
 	if (xw.gave)
 		wl_buffer_destroy(xw.gave);
@@ -2304,8 +2307,9 @@ kbenter(void *data, struct wl_keyboard *k, uint32_t serial,
 	win.mode |= MODE_FOCUSED;
 	if (IS_SET(MODE_FOCUS))
 		tleftmodes();
-	if (IS_SET(MODE_FOCUS))
+	if (IS_SET(MODE_FOCUS) && !hotfocus) /* (it knows) */
 		ttywrite("\033[I", 3, 0);
+	hotfocus = 0;
 	xw.need = 1;
 }
 
@@ -2775,7 +2779,7 @@ regglobal(void *data, struct wl_registry *r, uint32_t name, const char *iface,
 		xw.subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
 	else if (!strcmp(iface, wl_shm_interface.name))
 		xw.shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
-	else if (!strcmp(iface, xdg_wm_base_interface.name))
+	else if (!strcmp(iface, xdg_wm_base_interface.name) && !xw.wmbase)
 		xw.wmbase = wl_registry_bind(r, name, &xdg_wm_base_interface, MIN(ver, 5));
 	else if (!strcmp(iface, zwp_linux_dmabuf_v1_interface.name) && ver >= 4)
 		xw.dmabuf = wl_registry_bind(r, name, &zwp_linux_dmabuf_v1_interface, 4);
@@ -2843,8 +2847,12 @@ xinit(int cols, int rows)
 	xw.cols = cols;
 	xw.rows = rows;
 
-	if (!(xw.dpy = wl_display_connect(NULL)))
+	if (hoton)
+		hotconnect();
+	else if (!(xw.dpy = wl_display_connect(NULL)))
 		die("can't open display\n");
+	if (hoton)
+		hotload();
 	xw.registry = wl_display_get_registry(xw.dpy);
 	wl_registry_add_listener(xw.registry, &reglistener, NULL);
 	wl_display_roundtrip(xw.dpy);
@@ -2857,14 +2865,22 @@ xinit(int cols, int rows)
 	/* font */
 	usedfont = (opt_font == NULL)? font : opt_font;
 	xloadfonts(usedfont, 0);
+	if (hoton && hotwin.fontsize != hotwin.fontdefault) {
+		xunloadfonts();
+		xloadfonts(usedfont, hotwin.fontsize);
+	}
 
 	/* colors */
 	loadusercolors();
 	xloadcols();
+	if (hoton)
+		hotcolors();
 	watchuserfiles();
 
-	win.w = 2 * MAX(borderpx, padx) + cols * win.cw;
-	win.h = 2 * MAX(borderpx, pady) + rows * win.ch;
+	if (!hoton) {
+		win.w = 2 * MAX(borderpx, padx) + cols * win.cw;
+		win.h = 2 * MAX(borderpx, pady) + rows * win.ch;
+	}
 
 	/* the keyboard */
 	xw.xkb = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
@@ -2891,43 +2907,59 @@ xinit(int cols, int rows)
 	}
 
 	/* the window */
-	xw.surface = wl_compositor_create_surface(xw.compositor);
+	if (!hoton) {
+		xw.surface = wl_compositor_create_surface(xw.compositor);
+		xw.xsurface = xdg_wm_base_get_xdg_surface(xw.wmbase, xw.surface);
+		xw.toplevel = xdg_surface_get_toplevel(xw.xsurface);
+	} else {
+		if (xw.clipsrc)
+			wl_data_source_add_listener(xw.clipsrc, &srclistener, NULL);
+		if (xw.prisrc)
+			zwp_primary_selection_source_v1_add_listener(xw.prisrc,
+					&prisrclistener, NULL);
+	}
 	wopacity();
-	xw.xsurface = xdg_wm_base_get_xdg_surface(xw.wmbase, xw.surface);
 	xdg_surface_add_listener(xw.xsurface, &xslistener, NULL);
-	xw.toplevel = xdg_surface_get_toplevel(xw.xsurface);
 	xdg_toplevel_add_listener(xw.toplevel, &tllistener, NULL);
-	xdg_toplevel_set_app_id(xw.toplevel, opt_class ? opt_class
-			: opt_name ? opt_name : "underterm");
-	if (xw.decomgr)
-		zxdg_toplevel_decoration_v1_set_mode(
-			zxdg_decoration_manager_v1_get_toplevel_decoration(
-				xw.decomgr, xw.toplevel),
+	if (!hoton)
+		xdg_toplevel_set_app_id(xw.toplevel, opt_class ? opt_class
+				: opt_name ? opt_name : "underterm");
+	if (!hoton && xw.decomgr) {
+		xw.deco = zxdg_decoration_manager_v1_get_toplevel_decoration(
+				xw.decomgr, xw.toplevel);
+		zxdg_toplevel_decoration_v1_set_mode(xw.deco,
 			ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-	else if (xw.subcompositor && xw.viewporter)
+	} else if (!hoton && xw.subcompositor && xw.viewporter) {
 		tb.can = 1;
+	}
 	if (tb.can)
 		xdg_toplevel_set_min_size(xw.toplevel, 4 * TBBTN, 3 * TBH);
 	if (xw.fracmgr && xw.viewporter) {
-		wp_fractional_scale_v1_add_listener(
-			wp_fractional_scale_manager_v1_get_fractional_scale(
-				xw.fracmgr, xw.surface), &fraclistener, NULL);
+		xw.fracscale = wp_fractional_scale_manager_v1_get_fractional_scale(
+				xw.fracmgr, xw.surface);
+		wp_fractional_scale_v1_add_listener(xw.fracscale, &fraclistener, NULL);
 		xw.viewport = wp_viewporter_get_viewport(xw.viewporter, xw.surface);
 	}
 
-	win.mode = MODE_NUMLOCK | MODE_VISIBLE;
-	resettitle();
-	wl_surface_commit(xw.surface);
+	if (hoton) {
+		/* the keyboard, and then whether it is ours */
+		wl_display_roundtrip(xw.dpy);
+		wl_display_roundtrip(xw.dpy);
+	} else {
+		win.mode = MODE_NUMLOCK | MODE_VISIBLE;
+		resettitle();
+		wl_surface_commit(xw.surface);
+	}
 	while (!xw.configured) {
 		if (wl_display_dispatch(xw.dpy) < 0)
 			die("the connection to the compositor was lost\n");
 	}
 
-	xsel.primary = NULL;
-	xsel.clipboard = NULL;
-
 	// Initialize the graphics (image display) module.
 	gr_init(xw.dpy, xw.vis, xw.cmap);
+	if (hoton)
+		gr_load();
+	hotlisten();
 }
 
 void
@@ -2943,15 +2975,25 @@ run(void)
 	double timeout;
 	uint64_t expired;
 
-	ttyfd = ttynew(opt_line, shell, opt_io, opt_cmd);
+	ttyfd = hoton ? ttyresume() : ttynew(opt_line, shell, opt_io, opt_cmd);
 	xw.ttyup = 1;
+	hotscreen = hoton;
 	cresize(win.w, win.h);
+	hotscreen = 0;
+	if (hoton) {
+		hotreaddone();
+		if (hotfocus && IS_SET(MODE_FOCUS) && !IS_SET(MODE_FOCUSED))
+			ttywrite("\033[O", 3, 0);
+		hotfocus = 0;
+	}
 	/* the window is on the screen once it has a first picture: drawn now,
 	 * not when the program in it first writes (a quiet one left it unseen) */
 	xw.need = 1;
 	maxfd = MAX(MAX(MAX(wfd, ttyfd), xw.repfd), userwatch);
 
 	for (timeout = -1, lastblink = (struct timespec){0};;) {
+		if (hotasked)
+			hotgo();
 		/* what is already read is handled before sleeping */
 		while (wl_display_prepare_read(xw.dpy) != 0)
 			wl_display_dispatch_pending(xw.dpy);
@@ -3118,6 +3160,11 @@ main(int argc, char *argv[])
 {
 	/* the name in process lists: short, so it is not cut off */
 	prctl(PR_SET_NAME, "undtrm");
+	hotargv = argv;
+	argv0 = argv[0];
+	if (argc == 2 && !strcmp(argv[1], "--update"))
+		return hotupdate();
+	hotstart();
 	xw.l = xw.t = 0;
 	xw.isfixed = False;
 
@@ -3180,7 +3227,8 @@ run:
 		sscanf(opt_geom, "%ux%u", &cols, &rows);
 	cols = MAX(cols, 1);
 	rows = MAX(rows, 1);
-	tnew(cols, rows);
+	if (!hoton || !tload())
+		tnew(cols, rows);
 	xinit(cols, rows);
 	xsetenv();
 	selinit();

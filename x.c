@@ -35,6 +35,7 @@ char *argv0;
 #include "term.h"
 #include "win.h"
 #include "graphics.h"
+#include "hot.h"
 
 /* types used in config.h */
 typedef struct {
@@ -190,6 +191,7 @@ static int xlinkclick(int, int);
 static int xlinkhover(int, int, int);
 static int toasttick(const struct timespec *, double *);
 static void carettick(double *);
+static int hotscreen; /* the terminal is as the program before left it */
 static int ownshape; /* the shape is the program's, not that of the settings */
 static int barkey(KeySym, uint);
 static void dragscrolltick(double *);
@@ -1675,6 +1677,10 @@ cresize(int width, int height)
 	win.hborderpx = padx + (win.w - 2 * padx - col * win.cw) * anysize_halign / 100;
 	win.vborderpx = pady + (win.h - 2 * pady - row * win.ch) * anysize_valign / 100;
 
+#ifndef __ANDROID__
+	/* one that goes on for another program (hot.h) has its screen */
+	if (!hotscreen || !tsized(col, row))
+#endif
 	tresize(col, row);
 	xresize(col, row);
 	ttyresize(win.tw, win.th);
@@ -4813,7 +4819,11 @@ usage(void)
 	    "       %s [-aiv] [-c class] [-f font] [-g geometry]"
 	    " [-n name] [-o file]\n"
 	    "          [-T title] [-t title] [-w windowid] -l line"
-	    " [stty_args ...]\n", argv0, argv0);
+	    " [stty_args ...]\n"
+#ifdef WAYLAND
+	    "       underterm --update\n"
+#endif
+	    , argv0, argv0);
 }
 
 int

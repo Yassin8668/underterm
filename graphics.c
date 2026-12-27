@@ -90,6 +90,7 @@ long syscall(long number, ...); // (_XOPEN_SOURCE hides it)
 
 #include "term.h"
 #include "graphics.h"
+#include "hot.h"
 
 extern char **environ;
 
@@ -5574,3 +5575,201 @@ char *gr_base64dec(const char *src, size_t *size) {
 	}
 	return result;
 }
+
+////////////////////////////////////////////////////////////////////////////////
+// The images go on in another program (hot.h).
+////////////////////////////////////////////////////////////////////////////////
+
+#ifndef __ANDROID__
+typedef struct GrHot {
+	struct timespec start;
+	uint64_t commands;
+	uint32_t last_id, upload_id;
+	int upload_frame, owner;
+	int64_t disk;
+	char dir[sizeof(cache_dir)];
+} GrHot;
+static const HotField gr_hot[] = {
+	HF(GrHot, start), HF(GrHot, commands), HF(GrHot, last_id),
+	HF(GrHot, upload_id), HF(GrHot, upload_frame), HF(GrHot, owner),
+	HF(GrHot, disk), HF(GrHot, dir),
+};
+static const HotField gr_hot_image[] = {
+	HF(Image, image_id), HF(Image, query_id), HF(Image, image_number),
+	HF(Image, atime), HF(Image, total_duration), HF(Image, total_disk_size),
+	HF(Image, global_command_index), HF(Image, current_frame),
+	HF(Image, animation_state), HF(Image, current_frame_time),
+	HF(Image, last_redraw), HF(Image, next_redraw), HF(Image, pix_width),
+	HF(Image, pix_height), HF(Image, default_placement),
+	HF(Image, initial_placement_id),
+};
+static const HotField gr_hot_frame[] = {
+	HF(ImageFrame, index), HF(ImageFrame, atime),
+	HF(ImageFrame, background_color),
+	HF(ImageFrame, background_frame_index), HF(ImageFrame, gap),
+	HF(ImageFrame, expected_size), HF(ImageFrame, format),
+	HF(ImageFrame, data_pix_width), HF(ImageFrame, data_pix_height),
+	HF(ImageFrame, x), HF(ImageFrame, y), HF(ImageFrame, compression),
+	HF(ImageFrame, status), HF(ImageFrame, uploading_failure),
+	HF(ImageFrame, quiet), HF(ImageFrame, blend),
+	HF(ImageFrame, original_file_mtime), HF(ImageFrame, disk_size),
+	HF(ImageFrame, shm_map_size), HF(ImageFrame, shm_fd),
+	HF(ImageFrame, shm_stride), HF(ImageFrame, shm_origin),
+};
+static const HotField gr_hot_placement[] = {
+	HF(ImagePlacement, placement_id), HF(ImagePlacement, client_id),
+	HF(ImagePlacement, atime), HF(ImagePlacement, virtual),
+	HF(ImagePlacement, scale_mode), HF(ImagePlacement, rows),
+	HF(ImagePlacement, cols), HF(ImagePlacement, src_pix_x),
+	HF(ImagePlacement, src_pix_y), HF(ImagePlacement, src_pix_width),
+	HF(ImagePlacement, src_pix_height),
+	HF(ImagePlacement, do_not_move_cursor), HF(ImagePlacement, z_index),
+};
+static const HotField gr_hot_glyph[] = {
+	HF(Glyph, u), HF(Glyph, mode), HF(Glyph, link), HF(Glyph, fg),
+	HF(Glyph, bg), HF(Glyph, decor),
+};
+#define N(a) (int)(sizeof(a) / sizeof(*(a)))
+
+void gr_save(void) {
+	GrHot g = {.start = initialization_time,
+		   .commands = global_command_counter,
+		   .last_id = last_image_id,
+		   .upload_id = current_upload_image_id,
+		   .upload_frame = current_upload_frame_index,
+		   .owner = cache_dir_owner,
+		   .disk = images_disk_size};
+	memcpy(g.dir, cache_dir, sizeof(g.dir));
+	hotput("images", &g, sizeof(g), 1, gr_hot, N(gr_hot));
+	Image *img = NULL;
+	ImagePlacement *p = NULL;
+	kh_foreach_value(images, img, {
+		hotput("image", img, sizeof(*img), 1, gr_hot_image,
+		       N(gr_hot_image));
+		int frames = 1 + kv_size(img->frames_beyond_the_first);
+		hotput("frames", &frames, sizeof(frames), 1, NULL, 0);
+		foreach_frame(*img, frame, {
+			if (frame->open_file)
+				fclose(frame->open_file);
+			frame->open_file = NULL;
+			hotput("frame", frame, sizeof(*frame), 1, gr_hot_frame,
+			       N(gr_hot_frame));
+			// the sender's memory: itself, or what is in it
+			size_t at = frame->shm_map ? frame->shm_pixels -
+							     frame->shm_map : 0;
+			hotput("pixelsat", &at, sizeof(at), 1, NULL, 0);
+			if (frame->shm_map && frame->shm_fd)
+				hotkeep(frame->shm_fd);
+			hotput("pixels", frame->shm_map, 1,
+			       frame->shm_fd ? 0 : frame->shm_map_size, NULL, 0);
+		});
+		int placements = kh_size(img->placements);
+		hotput("placements", &placements, sizeof(placements), 1, NULL, 0);
+		kh_foreach_value(img->placements, p, {
+			hotput("placement", p, sizeof(*p), 1, gr_hot_placement,
+			       N(gr_hot_placement));
+			hotput("covered", p->text_underneath, sizeof(Glyph),
+			       p->text_underneath ? (size_t)p->rows * p->cols : 0,
+			       gr_hot_glyph, N(gr_hot_glyph));
+		});
+	});
+	hotput("imagesend", "", 1, 0, NULL, 0);
+}
+
+/// The sender's memory of a frame, as it was; without it the frame is one
+/// whose data did not come.
+static void gr_load_shared(ImageFrame *frame) {
+	HotPiece pixels;
+	size_t at = 0;
+	int fd = frame->shm_fd;
+	size_t size = frame->shm_map_size;
+	hotget("pixelsat", &at, sizeof(at), 1, NULL, 0);
+	int have = hotfind("pixels", &pixels);
+	frame->shm_fd = 0;
+	frame->shm_map_size = 0;
+	if (!size)
+		return;
+	if (!fd && have && pixels.n == size) {
+		fd = syscall(SYS_memfd_create, "image", 1 /* MFD_CLOEXEC */);
+		size_t done = 0;
+		while (fd >= 0 && done < size) {
+			ssize_t n = write(fd, pixels.d + done, size - done);
+			if (n <= 0)
+				break;
+			done += n;
+		}
+	} else if (fd) {
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
+		frame->shm_fd = fd;
+	}
+	void *map = fd > 0 && at < size ? gr_shm_map(fd, size, 0) : MAP_FAILED;
+	if (fd > 0 && !frame->shm_fd)
+		close(fd);
+	if (map == MAP_FAILED) {
+		if (frame->shm_fd)
+			close(frame->shm_fd);
+		frame->shm_fd = 0;
+		frame->status = STATUS_RAM_LOADING_ERROR;
+		return;
+	}
+	frame->shm_map = map;
+	frame->shm_map_size = size;
+	frame->shm_pixels = frame->shm_map + at;
+}
+
+/// After gr_init: the images of the program before this one.
+void gr_load(void) {
+	GrHot g = {0};
+	if (!hotget("images", &g, sizeof(g), 1, gr_hot, N(gr_hot)))
+		return;
+	initialization_time = g.start;
+	last_image_id = g.last_id;
+	images_disk_size = g.disk;
+	memcpy(cache_dir, g.dir, sizeof(cache_dir));
+	cache_dir_owner = g.owner;
+	Image was = {0};
+	while (hotget("image", &was, sizeof(was), 1, gr_hot_image,
+		      N(gr_hot_image)) && was.image_id &&
+	       !gr_find_image(was.image_id)) {
+		Image *img = gr_new_image(was.image_id);
+		was.placements = img->placements;
+		*img = was;
+		int n = 0;
+		hotget("frames", &n, sizeof(n), 1, NULL, 0);
+		for (int i = 0; i < n; i++) {
+			ImageFrame *frame = gr_append_new_frame(img);
+			hotget("frame", frame, sizeof(*frame), 1, gr_hot_frame,
+			       N(gr_hot_frame));
+			gr_load_shared(frame);
+		}
+		n = 0;
+		hotget("placements", &n, sizeof(n), 1, NULL, 0);
+		for (int i = 0; i < n; i++) {
+			ImagePlacement w = {0};
+			hotget("placement", &w, sizeof(w), 1, gr_hot_placement,
+			       N(gr_hot_placement));
+			HotPiece text;
+			int covered = hotfind("covered", &text) && text.n;
+			if (!w.placement_id)
+				continue;
+			// (made with its own id, then given the client's)
+			ImagePlacement *p = gr_new_placement(img, w.placement_id);
+			w.image = img;
+			*p = w;
+			if (covered && text.n == (size_t)p->rows * p->cols) {
+				p->text_underneath =
+					calloc(text.n, sizeof(Glyph));
+				hotcopy(&text, 0, p->text_underneath,
+					sizeof(Glyph), text.n, gr_hot_glyph,
+					N(gr_hot_glyph));
+			}
+		}
+		img->default_placement = was.default_placement;
+		was = (Image){0};
+	}
+	global_command_counter = g.commands;
+	current_upload_image_id = g.upload_id;
+	current_upload_frame_index = g.upload_frame;
+}
+#undef N
+#endif

@@ -15,7 +15,7 @@ flags='-O1 -w -I. -Itests -DVERSION=\"0\" -D_XOPEN_SOURCE=600'
 jobs=
 build() { # name, extra flags and libraries
 	name=$1; shift
-	(eval "$cc $flags -o $out/$name tests/$name.c $* -lm -lutil -lz") >"$out/$name.log" 2>&1 &
+	(eval "$cc $flags -o $out/$name tests/$name.c hot.c $* -lm -lutil -lz") >"$out/$name.log" 2>&1 &
 	jobs="$jobs $!:$name"
 }
 run() { # name, what to run
@@ -48,6 +48,7 @@ sed -n '/^\/\* types used in config.h/,/^#include "config.h"/p' x.c | grep -v '^
 build settings "-g -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
 	"-DHISTSIZE=$(sed -n 's/^HISTSIZE = //p' config.mk)" "$(pkg-config --cflags --libs fontconfig)"
 build model-follow "-O1 -g -fsanitize=address,undefined"
+build hot-check "-O1 -g -D_GNU_SOURCE -fsanitize=address,undefined"
 build model-find "-g -fsanitize=address,undefined"
 pix="$(pkg-config --cflags --libs pixman-1)"
 sed -n '/^\/\* b over a by f of 256/,/^ \* The pixmap (pw x ph/p' wl-port/grwl.h | head -n -2 >"$out/scaler.h"
@@ -79,6 +80,9 @@ run model-parse "$out/model-parse"
 run settle "$out/settle"
 run model-find "$out/model-find"
 run model-follow env ASAN_OPTIONS=detect_leaks=0:handle_abort=1:detect_stack_use_after_return=0 "$out/model-follow"
+for i in 1 2 3; do
+	run hot-check$i env ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 "$out/hot-check" 150 $i
+done
 run settings "$out/settings"
 run scaler-check "$out/scaler-check"
 run over-row-check "$out/over-row-check"

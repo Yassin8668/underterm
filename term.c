@@ -30,6 +30,7 @@
 #include <zlib.h>
 
 #include "term.h"
+#include "hot.h"
 #include "win.h"
 #include "graphics.h"
 
@@ -490,7 +491,7 @@ xmalloc(size_t len)
 	return p;
 }
 
-static void *
+void *
 xcalloc(size_t n, size_t len)
 {
 	void *p;
@@ -1437,6 +1438,7 @@ static struct {
 	atomic_int on;      /* the thread is reading */
 	atomic_int waits;   /* the terminal sleeps until datafd says something */
 	atomic_int full;    /* the thread sleeps until roomfd does */
+	atomic_int stop;    /* it is to read no more */
 	int startfd, datafd, roomfd;
 	/* the terminal's own */
 	int used;           /* text comes from the ring */
@@ -1481,7 +1483,7 @@ pumprun(void *arg)
 	for (;;) {
 		pumphear(pump.startfd);
 		sum = reads = 0;
-		for (;;) {
+		while (!atomic_load(&pump.stop)) {
 			head = atomic_load_explicit(&pump.head, memory_order_relaxed);
 			room = PUMPSIZ - (head - atomic_load(&pump.tail));
 			if (room < PUMPSOME) {
@@ -1633,11 +1635,14 @@ ttywaitfd(int *now)
 	return cmdfd;
 }
 
+static char readbuf[BUFSIZ];
+static int readlen; /* bytes of a character that is not whole yet */
+
 size_t
 ttyread(void)
 {
-	static char buf[BUFSIZ];
-	static int buflen = 0;
+	char *const buf = readbuf;
+	int buflen = readlen;
 	int ret, written, turn;
 	size_t got = 0;
 #ifdef TTYPUMP
@@ -1650,7 +1655,7 @@ ttyread(void)
 		pumphear(pump.datafd);
 		got = atomic_load(&pump.tail);
 		if ((ret = pumpread(buf)) >= 0)
-			buflen = ret;
+			readlen = ret;
 		return atomic_load(&pump.tail) - got;
 	}
 #endif
@@ -1662,11 +1667,11 @@ ttyread(void)
 	 * round of the main loop (cmdfd does not block).
 	 */
 	for (turn = 0; turn < (cmdnb ? 64 : 1); turn++) {
-		if (buflen >= LEN(buf))
+		if (buflen >= LEN(readbuf))
 			break;
 
 		/* append read bytes to unprocessed bytes */
-		ret = read(cmdfd, buf+buflen, LEN(buf)-buflen);
+		ret = read(cmdfd, buf+buflen, LEN(readbuf)-buflen);
 
 		if (ret < 0 && (errno == EAGAIN || errno == EINTR))
 			break;
@@ -1700,6 +1705,7 @@ ttyread(void)
 		flood = reads = 0;
 	}
 #endif
+	readlen = buflen;
 	return got;
 }
 
@@ -3792,11 +3798,13 @@ tclearregion(int x1, int y1, int x2, int y2)
 			}
 			gp[0].mode |= keep;
 		}
+		if (keep)
+			USED(y, 1);
 #ifdef TAILCHECK
 		if (term.tailok[y]) {
 			for (x = term.used[y]; x < term.col; x++) {
 				Glyph *c = &term.line[y][x];
-				if (c->u != ' ' || (c->mode & ~keep) || c->fg != defaultfg ||
+				if (c->u != ' ' || c->mode || c->fg != defaultfg ||
 				    c->bg != defaultbg || c->decor != DECOR_DEFAULT_COLOR)
 					die("tail of row %d not blank at %d (used %d): u %x mode %x\n",
 							y, x, term.used[y], c->u, c->mode);
@@ -4908,8 +4916,10 @@ strhandle(void)
 			if (narg > 1)
 				tshellmark(strescseq.args[1][0]);
 			if (narg > 1 && strescseq.args[1][0] == 'A' &&
-			    !IS_SET(MODE_ALTSCREEN))
+			    !IS_SET(MODE_ALTSCREEN)) {
 				term.line[term.c.y][0].mode |= ATTR_PROMPT;
+				USED(term.c.y, 1);
+			}
 			return;
 		case 52: /* manipulate selection data */
 			if (narg > 2 && allowwindowops) {
@@ -7028,24 +7038,22 @@ tkbdflags(void)
 /* ---- links: OSC 8 addresses by number, and addresses in the text ---- */
 
 static char *linkurl[65536];
-static ushort lastlink;
+static ushort lastlink, nextlink;
 
 /* The number of an address (cells keep it): a new one unless it was the
  * last; after 65535 of them the oldest numbers are taken again. */
 static ushort
 tlinkid(const char *uri)
 {
-	static ushort next;
-
 	if (!*uri)
 		return 0;
 	if (lastlink && !strcmp(linkurl[lastlink], uri))
 		return lastlink;
-	if (++next == 0)
-		next = 1;
-	free(linkurl[next]);
-	linkurl[next] = xstrdup(uri);
-	return lastlink = next;
+	if (++nextlink == 0)
+		nextlink = 1;
+	free(linkurl[nextlink]);
+	linkurl[nextlink] = xstrdup(uri);
+	return lastlink = nextlink;
 }
 
 static int
@@ -7170,3 +7178,270 @@ getglyphat(int col, int row)
 {
 	return TLINE(row)[col];
 }
+
+/* ---- the terminal goes on in another program (hot.h) ---- */
+
+#ifndef __ANDROID__
+static const HotField hotglyph[] = {
+	HF(Glyph, u), HF(Glyph, mode), HF(Glyph, link), HF(Glyph, fg),
+	HF(Glyph, bg), HF(Glyph, decor),
+};
+static const HotField hotcursor[] = {
+	HF(TCursor, attr), HF(TCursor, x), HF(TCursor, y), HF(TCursor, state),
+};
+static const HotField hotterm[] = {
+	HF(Term, row), HF(Term, col), HF(Term, pixw), HF(Term, pixh),
+	HF(Term, underany), HF(Term, altunderany), HF(Term, c), HF(Term, top),
+	HF(Term, bot), HF(Term, mode), HF(Term, esc), HF(Term, trantbl),
+	HF(Term, charset), HF(Term, icharset), HF(Term, lastc), HF(Term, scr),
+	HF(Term, sync), HF(Term, syncend), HF(Term, synct), HF(Term, kbd),
+	HF(Term, kbdstack), HF(Term, kbdn), HF(Term, owner), HF(Term, by),
+	HF(Term, markpg), HF(Term, shell),
+};
+static const HotField hotcsi[] = {
+	HF(CSIEscape, buf), HF(CSIEscape, len), HF(CSIEscape, priv),
+	HF(CSIEscape, kpriv), HF(CSIEscape, arg), HF(CSIEscape, sub),
+	HF(CSIEscape, narg), HF(CSIEscape, mode),
+};
+static const HotField hotblock[] = {
+	HF(HBlock, n), HF(HBlock, used), HF(HBlock, cap), HF(HBlock, id),
+	HF(HBlock, solid),
+};
+typedef struct {
+	int fd, nb, io, pid;
+} HotTty;
+static const HotField hottty[] = {
+	HF(HotTty, fd), HF(HotTty, nb), HF(HotTty, io), HF(HotTty, pid),
+};
+typedef struct {
+	int rows, size, i, n, slots;
+	unsigned packed;
+} HotHist;
+static const HotField hothist[] = {
+	HF(HotHist, rows), HF(HotHist, size), HF(HotHist, i), HF(HotHist, n),
+	HF(HotHist, slots), HF(HotHist, packed),
+};
+
+/* The program's output is read no further: what was read is handled. */
+int
+ttyhold(void)
+{
+#ifdef TTYPUMP
+	int left;
+
+	if (pump.used) {
+		atomic_store(&pump.stop, 1);
+		while ((left = pumpread(readbuf)) < 0) {
+			if (atomic_exchange(&pump.full, 0))
+				pumptell(pump.roomfd);
+			nanosleep(&(struct timespec){ 0, 100000 }, NULL);
+		}
+		readlen = left;
+	}
+	atomic_store(&pump.stop, 0);
+#endif
+	return cmdfd;
+}
+
+static void
+tsaverows(const char *name, Line *l)
+{
+	int y;
+
+	hotbegin(name, sizeof(Glyph), (size_t)term.row * term.col, hotglyph,
+			LEN(hotglyph));
+	for (y = 0; y < term.row; y++)
+		hotmore(l[y], term.col * sizeof(Glyph));
+}
+
+void
+tsave(void)
+{
+	HotTty t = { cmdfd, cmdnb, iofd, pid };
+	HotHist h = { HROWS, histsize };
+	HBlock *b;
+	unsigned i, len;
+
+	/* the rows that are not wrapped to this width yet; not cleared ones */
+	twall();
+	trest();
+	hotput("tty", &t, sizeof(t), 1, hottty, LEN(hottty));
+	hotkeep(cmdfd);
+	if (iofd > 2)
+		hotkeep(iofd);
+	hotput("unread", readbuf, 1, readlen, NULL, 0);
+	hotput("unsent", ttyq.s + ttyq.off, 1, ttyq.len, NULL, 0);
+
+	hotput("term", &term, sizeof(term), 1, hotterm, LEN(hotterm));
+	hotput("savedcur", savedcur, sizeof(TCursor), LEN(savedcur), hotcursor,
+			LEN(hotcursor));
+	hotput("tabs", term.tabs, sizeof(int), term.col, NULL, 0);
+	hotput("csi", &csiescseq, sizeof(csiescseq), 1, hotcsi, LEN(hotcsi));
+	hotput("strtype", &strescseq.type, 1, 1, NULL, 0);
+	hotput("str", strescseq.buf, 1, strescseq.len, NULL, 0);
+	tsaverows("line", term.line);
+	tsaverows("alt", term.alt);
+	if (term.underany)
+		tsaverows("under", term.under);
+	if (term.altunderany)
+		tsaverows("altunder", term.altunder);
+
+	hotput("lastlink", &lastlink, sizeof(lastlink), 1, NULL, 0);
+	hotput("nextlink", &nextlink, sizeof(nextlink), 1, NULL, 0);
+	for (i = len = 0; i < LEN(linkurl); i++)
+		len += linkurl[i] ? 3 + strlen(linkurl[i]) : 0;
+	hotbegin("links", 1, len, NULL, 0);
+	for (i = 0; i < LEN(linkurl); i++) {
+		if (!linkurl[i])
+			continue;
+		hotmore((uchar []){ i & 255, i >> 8 }, 2);
+		hotmore(linkurl[i], strlen(linkurl[i]) + 1);
+	}
+
+	/* the scrollback, packed as it is */
+	if (term.hist && term.histn > 0) {
+		h.i = term.histi;
+		h.n = term.histn;
+		h.slots = HBLOCKS;
+		h.packed = packed;
+	}
+	hotput("hist", &h, sizeof(h), 1, hothist, LEN(hothist));
+	for (i = 0; (int)i < h.slots; i++) {
+		b = &term.hist[i];
+		hotput("block", b, sizeof(*b), 1, hotblock, LEN(hotblock));
+		hotput("rows", b->d, 1, b->d ? b->used : 0, NULL, 0);
+		hotput("rowsat", b->at, sizeof(*b->at), b->at ? b->n : 0, NULL, 0);
+	}
+}
+
+static void
+tloadrows(const char *name, Line *l)
+{
+	HotPiece h;
+	int y;
+
+	if (!hotfind(name, &h))
+		return;
+	for (y = 0; y < term.row; y++)
+		hotcopy(&h, (size_t)y * term.col, l[y], sizeof(Glyph), term.col,
+				hotglyph, LEN(hotglyph));
+}
+
+/* What tsave wrote: 1. In place of tnew. */
+int
+tload(void)
+{
+	Term was = {0};
+	HotTty t = { -1, 0, 1, 0 };
+	HotHist h = {0};
+	HotPiece p;
+	HBlock *b;
+	size_t n;
+	const char *s, *e;
+	int i, now;
+
+	if (!hotget("tty", &t, sizeof(t), 1, hottty, LEN(hottty)) ||
+	    !hotget("term", &was, sizeof(was), 1, hotterm, LEN(hotterm)) ||
+	    was.row < 1 || was.col < 1)
+		return 0;
+	cmdfd = t.fd;
+	cmdnb = t.nb;
+	iofd = t.io;
+	pid = t.pid;
+	readlen = hotget("unread", readbuf, 1, sizeof(readbuf), NULL, 0);
+	if (hotfind("unsent", &p) && p.n) {
+		ttyq.s = xmalloc(p.n);
+		ttyq.off = 0;
+		ttyq.len = ttyq.cap = hotcopy(&p, 0, ttyq.s, 1, p.n, NULL, 0);
+	}
+
+	tnew(was.col, was.row);
+	hotget("term", &term, sizeof(term), 1, hotterm, LEN(hotterm));
+	hotget("savedcur", savedcur, sizeof(TCursor), LEN(savedcur), hotcursor,
+			LEN(hotcursor));
+	hotget("tabs", term.tabs, sizeof(int), term.col, NULL, 0);
+	hotget("csi", &csiescseq, sizeof(csiescseq), 1, hotcsi, LEN(hotcsi));
+	if (hotget("strtype", &strescseq.type, 1, 1, NULL, 0) &&
+	    hotfind("str", &p)) {
+		strescseq.siz = MAX(p.n + 1, STR_BUF_SIZ);
+		strescseq.buf = xrealloc(strescseq.buf, strescseq.siz);
+		strescseq.len = hotcopy(&p, 0, strescseq.buf, 1, p.n, NULL, 0);
+	}
+	tloadrows("line", term.line);
+	tloadrows("alt", term.alt);
+	for (i = 0; i < term.row; i++) {
+		term.used[i] = term.altused[i] = term.col;
+		term.tailok[i] = term.alttailok[i] = 0;
+	}
+	if (term.underany)
+		tloadrows("under", term.under);
+	if (term.altunderany)
+		tloadrows("altunder", term.altunder);
+
+	hotget("lastlink", &lastlink, sizeof(lastlink), 1, NULL, 0);
+	hotget("nextlink", &nextlink, sizeof(nextlink), 1, NULL, 0);
+	if (hotfind("links", &p)) {
+		for (s = (const char *)p.d, e = s + p.n; s + 3 <= e; s += strlen(s) + 1) {
+			i = (uchar)s[0] | (uchar)s[1] << 8;
+			free(linkurl[i]);
+			linkurl[i] = xstrdup(s += 2);
+		}
+	}
+
+	term.histi = -1;
+	term.histn = 0;
+	if (hotget("hist", &h, sizeof(h), 1, hothist, LEN(hothist)) && h.slots &&
+	    h.rows == HROWS) {
+		/* a ring as long as it was, and then as the settings are now */
+		now = histsize;
+		histsize = h.size;
+		free(term.hist);
+		term.hist = xcalloc(HBLOCKS, sizeof(HBlock));
+		for (i = 0; i < h.slots && i < HBLOCKS; i++) {
+			b = &term.hist[i];
+			hotget("block", b, sizeof(*b), 1, hotblock, LEN(hotblock));
+			n = hotfind("rows", &p) ? p.n : 0;
+			if (n) {
+				b->d = xcalloc(1, n + HPAST);
+				hotcopy(&p, 0, b->d, 1, n, NULL, 0);
+			}
+			if (hotfind("rowsat", &p) && p.n) {
+				b->at = xcalloc(HROWS, sizeof(*b->at));
+				hotcopy(&p, 0, b->at, sizeof(*b->at), HROWS, NULL, 0);
+				b->cap = n + HPAST;
+			}
+		}
+		packed = h.packed;
+		term.histi = h.i;
+		term.histn = h.n;
+		thistsize(now);
+	}
+	LIMIT(term.scr, 0, term.histn);
+	term.histgen++;
+	tfulldirt();
+	return 1;
+}
+
+/* The screen has this size already. */
+int
+tsized(int col, int row)
+{
+	return term.col == col && term.row == row;
+}
+
+/* The program inside is that of before: its tty, as ttynew gives it. */
+int
+ttyresume(void)
+{
+	siginfo_t si = {0};
+
+	ttyregister(cmdfd);
+	fcntl(cmdfd, F_SETFD, FD_CLOEXEC);
+	signal(SIGCHLD, sigchld);
+	/* (its end may have come while nobody listened) */
+	if (waitid(P_PID, pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 &&
+	    si.si_pid == pid)
+		raise(SIGCHLD);
+	return cmdfd;
+}
+#endif

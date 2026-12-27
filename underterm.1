@@ -47,10 +47,19 @@ underterm \- a fast terminal for Wayland and X11
 .RB \-l
 .IR line
 .RI [ stty_args ...]
+.PP
+.B underterm
+.B \-\-update
 .SH DESCRIPTION
 .B underterm
 is a simple terminal emulator.
 .SH OPTIONS
+.TP
+.B \-\-update
+opens no window: the windows of
+.B underterm
+there are (on Wayland, version 1.5.0 or newer) go on as this version, with what
+runs in them. Those that cannot are left as they are, and counted.
 .TP
 .B \-a
 disable alternate screens in terminal

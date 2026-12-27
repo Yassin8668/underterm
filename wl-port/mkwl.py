@@ -56,5 +56,5 @@ s = s.replace(a, 'static void\nxdrawline_back_(Line line, int x1, int y1, int x2
 a = 'static uint buttons; /* bit field of pressed buttons */\n'
 assert s.count(a) == 1
 s = s.replace(a, a + '\n' + rd('shim.c') + '\n' + rd('fonts.c'))
-s = s.rstrip('\n') + '\n\n' + rd('titlebar.c') + rd('wlcode.c')
+s = s.rstrip('\n') + '\n\n' + rd('titlebar.c') + rd('hot.c') + rd('wlcode.c')
 open(os.path.join(d, '..', 'wl.c'), 'w').write(s)

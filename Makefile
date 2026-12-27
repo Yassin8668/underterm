@@ -7,15 +7,16 @@ include config.mk
 WLPROTOS = xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v1 \
 	primary-selection-unstable-v1 cursor-shape-v1 tablet-v2 text-input-unstable-v3 \
 	linux-dmabuf-v1 ext-background-effect-v1
-WLOBJ = wlobj/wl.o wlobj/term.o wlobj/rowcolumn_diacritics_helpers.o wlobj/graphics.o \
+WLOBJ = wlobj/wl.o wlobj/term.o wlobj/rowcolumn_diacritics_helpers.o wlobj/graphics.o wlobj/hot.o \
 	wlobj/xdg-shell.o wlobj/xdg-decoration-unstable-v1.o wlobj/viewporter.o \
 	wlobj/fractional-scale-v1.o wlobj/primary-selection-unstable-v1.o \
 	wlobj/cursor-shape-v1.o wlobj/tablet-v2.o wlobj/text-input-unstable-v3.o \
 	wlobj/linux-dmabuf-v1.o wlobj/ext-background-effect-v1.o
 WLPARTS = wl-port/mkwl.py wl-port/head.c wl-port/xwindow.c wl-port/shim.c \
-	wl-port/fonts.c wl-port/curl.c wl-port/titlebar.c wl-port/wlcode.c
-X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o
-HDR = arg.h config.h term.h win.h graphics.h khash.h kvec.h
+	wl-port/fonts.c wl-port/curl.c wl-port/titlebar.c \
+	wl-port/hot.c wl-port/wlcode.c
+X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o xobj/hot.o
+HDR = arg.h config.h term.h win.h graphics.h hot.h khash.h kvec.h
 XHDR = $(HDR) settings.h kittyconf.h settle.h
 
 # both programs; `make wayland` or `make x11` for one
@@ -50,6 +51,8 @@ wlobj/rowcolumn_diacritics_helpers.o: rowcolumn_diacritics_helpers.c wlobj/proto
 	$(CC) $(WLCFLAGS) -c rowcolumn_diacritics_helpers.c -o $@
 wlobj/graphics.o: graphics.c wl-port/grwl.h $(HDR) config.mk wlobj/protocols.stamp
 	$(CC) $(WLCFLAGS) -c graphics.c -o $@
+wlobj/hot.o: hot.c hot.h config.mk wlobj/protocols.stamp
+	$(CC) $(WLCFLAGS) -c hot.c -o $@
 wlobj/xdg-shell.o wlobj/xdg-decoration-unstable-v1.o wlobj/viewporter.o \
 wlobj/fractional-scale-v1.o wlobj/primary-selection-unstable-v1.o \
 wlobj/cursor-shape-v1.o wlobj/tablet-v2.o wlobj/text-input-unstable-v3.o \
@@ -69,6 +72,9 @@ xobj/x.o: x.c $(XHDR) config.mk
 xobj/rowcolumn_diacritics_helpers.o: rowcolumn_diacritics_helpers.c
 	mkdir -p xobj
 	$(CC) $(X11CFLAGS) -c rowcolumn_diacritics_helpers.c -o $@
+xobj/hot.o: hot.c hot.h config.mk
+	mkdir -p xobj
+	$(CC) $(X11CFLAGS) -c hot.c -o $@
 xobj/graphics.o: graphics.c $(HDR) config.mk
 	mkdir -p xobj
 	$(CC) $(X11CFLAGS) -c graphics.c -o $@

@@ -79,6 +79,8 @@ typedef struct {
 	struct xdg_surface *xsurface;
 	struct xdg_toplevel *toplevel;
 	struct wp_viewport *viewport;
+	struct wp_fractional_scale_v1 *fracscale;
+	struct zxdg_toplevel_decoration_v1 *deco;
 	uchar *unseen; /* rows not in the compositor's copy of the window */
 	struct wl_callback *framecb; /* a frame is with the compositor */
 	struct wl_keyboard *keyboard;
