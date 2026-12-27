@@ -162,6 +162,12 @@ GNOME draws no title bar for Wayland programs, so there underterm has its own, i
 
 `background-opacity = 0.85` lets some of what is behind the window through its background; text, pictures and cells with a background of their own stay solid. `background-blur = true` asks the desktop to blur it, which those with ext-background-effect do, niri 26.04 for one (there it is the wallpaper that shows, unless a window rule has `background-effect { xray false; }`); GNOME does not. Both are for Wayland, open windows follow at once, and they cost no more memory or processor time in underterm.
 
+`background-image = ~/Pictures/terminal.png` puts a PNG behind the text, stretched over the window, and `background-tint` (0 to 1) says how much of it the background colour covers. It is a surface of its own that the compositor scales, so scrolling, clearing, full-screen programs and new window sizes leave it alone. It is for Wayland and takes the place of `background-opacity`. A program can change it for its window with iTerm2's sequence, an empty name brings back that of the settings:
+
+```sh
+printf '\e]1337;SetBackgroundImageFile=%s\a' "$(printf %s /path/to/picture.png | base64 -w0)"
+```
+
 `make install` also installs the terminal description `underterm.info` (with `tic` from ncurses), a desktop entry and an icon.
 
 ### Android
@@ -200,8 +206,8 @@ mouse = back paste
 | Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
 | Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground`, `palette` |
 | Cursor | `cursor-shape`, `cursor-thickness`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-stop`, `cursor-trail`, `cursor-trail-fast`, `cursor-trail-slow`, `cursor-trail-distance` |
-| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur` |
-| Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-notice`, `clipboard-write`, `link-open` |
+| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur`, `background-image`, `background-tint` |
+| Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-on-select`, `copy-notice`, `clipboard-write`, `link-open` |
 | Drawing | `min-latency`, `max-latency`, `picture-memory`, `picture-files` |
 | Of windows opened from then on | `shell`, `term`, `columns`, `rows` |
 | Another file | `kitty-config` |
@@ -235,7 +241,7 @@ It stops blinking once it has stood still for 15 seconds (`cursor-blink-stop`). 
 - all colours but those of selections, marks and tabs
 - `cursor_shape`, its thickness, `cursor_blink_interval`, `cursor_stop_blinking_after`, `cursor_trail` with its decay and threshold
 - `scrollback_lines`, `wheel_scroll_multiplier`, `click_interval`, `open_url_with`, `shell` (a whole path)
-- `background_opacity`, `background_blur`, `window_padding_width`, `placement_strategy`, `hide_window_decorations`, `initial_window_width` and `_height` in cells
+- `background_opacity`, `background_blur`, `background_image` (PNG), `background_tint`, `window_padding_width`, `placement_strategy`, `hide_window_decorations`, `initial_window_width` and `_height` in cells
 - `map` for copying, pasting, scrolling, the prompts, the size of the font, `send_text` and `kitty_mod`
 
 The rest is passed over: tabs, layouts, kittens. kitty's strokes look fuller on a dark background; `text-gamma = 1.5` comes close.

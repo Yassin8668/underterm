@@ -5,6 +5,8 @@
  * over. A part of settings.h, which it uses.
  */
 
+#include <glob.h>
+
 static char kittyfile[4][PATH_MAX]; /* the files read, links followed */
 static int kittyfiles;
 
@@ -177,6 +179,7 @@ kittyoption(char *key, char *v)
 	static const struct { const char *name, *is; } same[] = {
 		{ "scrollback_lines", "scrollback" },
 		{ "background_opacity", "background-opacity" },
+		{ "background_tint", "background-tint" },
 		{ "cursor_stop_blinking_after", "cursor-blink-stop" },
 		{ "cursor_trail", "cursor-trail" },
 		{ "cursor_trail_start_threshold", "cursor-trail-distance" },
@@ -304,7 +307,16 @@ readkitty(const char *path, int depth)
 			continue;
 		line = key;
 		key = word(&line);
-		if (strcmp(key, "include")) {
+		if (!strcmp(key, "background_image")) {
+			/* (from the folder of the file it is named in) */
+			if (*line == '/' || *line == '~' || !slash || !strcmp(line, "none"))
+				kittyset("background-image", "%s", line);
+			else
+				kittyset("background-image", "%.*s/%s",
+				         (int)(slash - path), path, line);
+			continue;
+		}
+		if (strcmp(key, "include") && strcmp(key, "globinclude")) {
 			kittyoption(key, line);
 			continue;
 		}
@@ -316,6 +328,17 @@ readkitty(const char *path, int depth)
 			snprintf(sub, sizeof(sub), "%s%s", home, line + 1);
 		else
 			snprintf(sub, sizeof(sub), "%.*s/%s", (int)(slash - path), path, line);
+		if (!strcmp(key, "globinclude")) {
+			glob_t g;
+			size_t i;
+
+			if (!glob(sub, 0, NULL, &g)) {
+				for (i = 0; i < g.gl_pathc; i++)
+					readkitty(g.gl_pathv[i], depth + 1);
+			}
+			globfree(&g);
+			continue;
+		}
 		readkitty(sub, depth + 1);
 	}
 	free(text);

@@ -669,7 +669,7 @@ copysel(int snap, int clicks)
 		        !BETWEEN(r, 0xe000, 0xf8ff) && r < 0xf0000;
 	}
 	free(s);
-	if (!snap || (clicks ? word : any))
+	if (copyonselect && (!snap || (clicks ? word : any)))
 		xclipcopy();
 }
 

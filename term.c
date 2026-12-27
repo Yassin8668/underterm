@@ -4951,6 +4951,16 @@ strhandle(void)
 				}
 			}
 			return;
+#if defined(WAYLAND) && !defined(__ANDROID__)
+		case 1337: /* iTerm2's: of those only the picture behind the text */
+			if (narg > 1 && !strncmp(strescseq.args[1],
+					"SetBackgroundImageFile=", 23)) {
+				dec = base64dec(strescseq.args[1] + 23);
+				xsetbackground(dec);
+				free(dec);
+			}
+			return;
+#endif
 		case 10: /* set dynamic VT100 text foreground color */
 		case 11: /* set dynamic VT100 text background color */
 		case 12: /* set dynamic text cursor color */
