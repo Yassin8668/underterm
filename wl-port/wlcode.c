@@ -1788,6 +1788,7 @@ xresize(int col, int row)
 		xw.lh = (win.h * 120 + xw.scale - 1) / xw.scale;
 	if (xw.viewport)
 		wp_viewport_set_destination(xw.viewport, xw.lw, xw.lh);
+	xw.doton = 0; /* (Hyprland takes a new size only along with a buffer) */
 	wallsize();
 	wgeometry();
 
