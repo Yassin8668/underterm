@@ -771,15 +771,31 @@ selfollow(void)
 	return 1;
 }
 
-/* No more of that: what is selected stays selected. */
+/* No more of that: what is selected stays selected. What was kept beyond it,
+ * and is not on the screen, goes. */
 void
 selfollowed(void)
 {
+	int i, from, to;
+
 	sdoc.held = 0;
+	if (!sdoc.on)
+		return;
+	from = MAX(MIN(sel.nb.y - sdoc.r0, 0) + sdoc.at, 0);
+	to = MIN(MAX(sel.ne.y, sdoc.r1) - sdoc.r0 + sdoc.at + 1, sdoc.n);
+	for (i = 0; i < sdoc.n; i++) {
+		if (!BETWEEN(i, from, to - 1))
+			free(sdoc.row[i]);
+	}
+	sdoc.n = to - from;
+	sdoc.at -= from;
+	memmove(sdoc.row, sdoc.row + from, sdoc.n * sizeof(Line));
+	sdoc.row = xrealloc(sdoc.row, sdoc.n * sizeof(Line));
 }
 
 /* From row y on that moved by d: the last of the empty rows beside it that
- * moved with it. */
+ * moved with it. (One that was empty before too tells by the row it came
+ * from, which has something else now.) */
 static int
 camealong(int y, int d, int step)
 {
@@ -788,7 +804,8 @@ camealong(int y, int d, int step)
 	for (y += step; BETWEEN(y, 0, term.row - 1) &&
 	     BETWEEN(y - d, 0, term.row - 1) &&
 	     sametext(term.line[y], sdoc.was[y-d]); y += step) {
-		if (!sametext(term.line[y], sdoc.was[y]))
+		if (!sametext(term.line[y], sdoc.was[y]) ||
+		    !sametext(term.line[y-d], sdoc.was[y-d]))
 			last = y;
 	}
 	return last;
@@ -920,8 +937,15 @@ selextend(int col, int row, int type, int done)
 	}
 
 	row -= term.scr;
-	if (sdoc.on)
-		LIMIT(row, sdoc.r0, sdoc.r1);
+	/* past the rows that scroll: to the edge of them, seen from the end the
+	 * selection began at (which may have scrolled out on this very side) */
+	if (sdoc.on && row < sdoc.r0) {
+		row = sel.ob.y < sdoc.r0 ? sdoc.r0 - 1 : sdoc.r0;
+		col = sel.ob.y < sdoc.r0 ? term.col - 1 : 0;
+	} else if (sdoc.on && row > sdoc.r1) {
+		row = sel.ob.y > sdoc.r1 ? sdoc.r1 + 1 : sdoc.r1;
+		col = sel.ob.y > sdoc.r1 ? 0 : term.col - 1;
+	}
 	oldey = sel.oe.y;
 	oldex = sel.oe.x;
 	oldsby = sel.nb.y;
@@ -2375,6 +2399,9 @@ static unsigned undergen;
 void
 tswapscreen(void)
 {
+	/* (its rows were followed there) */
+	if (sdoc.on || sdoc.held)
+		selclear();
 	undergen++;
 	term.scr = 0;
 	Line *tmp = term.line;
