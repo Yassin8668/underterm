@@ -159,6 +159,7 @@ typedef struct {
 	 */
 	int band;
 	uint32_t blank;
+	uint32_t tint;          /* the dot's colour when it is the background (tinted) */
 	int sent;               /* the band the compositor has: 0 none of use */
 	struct wl_surface *topsurface;
 	struct wl_subsurface *topsub;
@@ -174,14 +175,6 @@ typedef struct {
 	uchar *same;            /* rows drawn, but as they were (wlwake) */
 	int dmgany;
 } XWindow;
-
-/* The layer of the blank colour below the band (wbelow). */
-static struct {
-	struct wl_surface *s;
-	struct wl_subsurface *sub;
-	struct wp_viewport *port;
-	struct wl_buffer *buf;
-} below;
 
 /* The layer under the window with the picture behind the text (wallpaper). */
 static struct {

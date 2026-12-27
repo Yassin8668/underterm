@@ -14,6 +14,7 @@ static void wsync(int, int);
  */
 static uint32_t solid = 0xff000000;
 static int wallon; /* there is a picture behind the window (wallpaper) */
+static int tinted; /* the background is in the window's dot (wdot), not here */
 
 static uint32_t
 wglass(uint32_t c)
@@ -31,8 +32,9 @@ wglass(uint32_t c)
 static uint32_t
 wpixel(const XftColor *c)
 {
-	return c == &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg] ?
-	       wglass(c->pixel) : c->pixel | 0xff000000;
+	if (c != &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg])
+		return c->pixel | 0xff000000;
+	return tinted ? 0 : wglass(c->pixel);
 }
 
 /*

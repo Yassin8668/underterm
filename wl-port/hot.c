@@ -206,15 +206,11 @@ hotwindow(uchar *isfree)
 		hotgive(old, &n, xw.topsub, HOT_SUB);
 		hotgive(old, &n, xw.topsurface, HOT_SURFACE);
 	}
-	hotgive(old, &n, below.port, HOT_PORT);
-	hotgive(old, &n, below.sub, HOT_SUB);
-	hotgive(old, &n, below.s, HOT_SURFACE);
 	hotgive(old, &n, wall.port, HOT_PORT);
 	hotgive(old, &n, wall.sub, HOT_SUB);
 	hotgive(old, &n, wall.s, HOT_SURFACE);
 	if (xw.lay)
 		hotgive(old, &n, xw.lay->buf, HOT_BUFFER);
-	hotgive(old, &n, below.buf, HOT_BUFFER);
 	hotgive(old, &n, wall.buf, HOT_BUFFER);
 	hotgive(old, &n, xw.dot, HOT_BUFFER);
 	hotgive(old, &n, xw.gave, HOT_BUFFER);

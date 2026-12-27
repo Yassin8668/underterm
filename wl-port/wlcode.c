@@ -511,6 +511,13 @@ wneed(int y1)
 	wdamage(y, h);
 }
 
+/* The colour of the window's dot when the background is in that (tinted). */
+static uint32_t
+wtint(void)
+{
+	return wglass(dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg].pixel);
+}
+
 /* Nothing of the picture is kept: all of the window is blank, and drawn
  * after this. */
 static void
@@ -526,6 +533,7 @@ wblank(uint32_t color)
 	}
 	xw.band = 0;
 	xw.blank = color;
+	xw.tint = wtint();
 	wneed(1);
 	wdamage(0, win.h);
 }
@@ -1242,13 +1250,18 @@ wdotbuf(uint32_t color)
 	return b;
 }
 
-/* The window itself is a dot of the blank colour, from its next frame on; one
- * that is seen through a dot of nothing (see wbelow). */
+/*
+ * The window itself is a dot of the blank colour, from its next frame on. When
+ * it is seen through the dot is the background of all of it, and the picture
+ * over it is clear where that shows (tinted). Not a layer for the rows under
+ * the picture alone: while Hyprland animates a new size it stretches each layer
+ * but leaves it where it is, so the two came apart or lay over each other.
+ */
 static int
 wdot(void)
 {
 	struct wl_buffer *b;
-	uint32_t color = solid ? xw.blank : 0;
+	uint32_t color = tinted ? xw.tint : xw.blank;
 
 	if (xw.doton && xw.dotcolor == color)
 		return 1;
@@ -1264,44 +1277,6 @@ wdot(void)
 	wl_surface_damage_buffer(xw.surface, 0, 0, 2, 1);
 	xw.doton = 1;
 	return 1;
-}
-
-/*
- * What is under the first h pixel rows of a window that is seen through:
- * those have the background in them, and with the window's dot under them too
- * they would be darker than the rest. So the rest has a layer of its own, a
- * pixel of the blank colour. Its edge is on a whole unit, as the band's is.
- */
-static void
-wbelow(int h)
-{
-	static uint32_t color;
-	static int on, y, w, len;
-	int from = 0, to = h, at, n, want = !solid && h < win.h;
-
-	if (!want && !on)
-		return;
-	wunits(&from, &to, &at, &n);
-	if (want && on && color == xw.blank && y == n && w == xw.lw && len == xw.lh - n)
-		return;
-	if (!below.s)
-		wlayer(&below.s, &below.sub, &below.port);
-	if (want && (!below.buf || color != xw.blank)) {
-		if (below.buf)
-			wl_buffer_destroy(below.buf);
-		below.buf = wdotbuf(color = xw.blank);
-	}
-	on = want && xw.lh > n;
-	if (on) {
-		y = n;
-		w = xw.lw;
-		len = xw.lh - n;
-		wl_subsurface_set_position(below.sub, 0, y);
-		wp_viewport_set_destination(below.port, w, len);
-	}
-	wl_surface_attach(below.s, on ? below.buf : NULL, 0, 0);
-	wl_surface_damage_buffer(below.s, 0, 0, 2, 1);
-	wl_surface_commit(below.s);
 }
 
 /* The desktop is asked to blur what is behind the window, or no more to: once,
@@ -1492,6 +1467,7 @@ wopacity(void)
 {
 	wallpaper();
 	solid = (wallon ? bgtint : bgopacity) < 1 ? 0 : 0xff000000;
+	tinted = !solid && !wwhole() && xw.subcompositor && xw.viewporter;
 	grwl_seethrough(!solid);
 	wopaque(xw.surface);
 	if (xw.topsurface)
@@ -1507,6 +1483,8 @@ wtop(struct wl_buffer *buf, int h)
 
 	if (!xw.topsurface) {
 		wlayer(&xw.topsurface, &xw.topsub, &xw.topport);
+		if (xw.laysurface) /* a video stays over it */
+			wl_subsurface_place_above(xw.laysub, xw.topsurface);
 		wopaque(xw.topsurface);
 	}
 	wunits(&from, &to, &at, &len);
@@ -1897,6 +1875,11 @@ xstartdraw(void)
 			wneed(win.h);
 		xw.blank = wbackground();
 	}
+	if (tinted && xw.tint != wtint()) {
+		/* only the dot changes: there has to be a frame for it */
+		xw.tint = wtint();
+		wdamage(0, 1);
+	}
 	return 1;
 }
 
@@ -1941,7 +1924,7 @@ xfinishdraw(void)
 {
 	WBuf *b = xw.back, *o;
 	struct wl_surface *s;
-	int y, y0, h, rows = 0, direct;
+	int y, y0, h, rows = 0, direct, layer;
 
 	wmaterial(0, win.h);
 	for (y = 0; xw.same && y < win.h; y++)
@@ -1963,7 +1946,8 @@ xfinishdraw(void)
 		wl_surface_commit(xw.surface);
 		return;
 	}
-	if (xw.band < win.h && !wdot())
+	layer = (tinted || xw.band < win.h) && wdot();
+	if (!layer)
 		wneed(win.h);
 	/* all of it is shown: what was not drawn is brought up to date */
 	h = xw.band;
@@ -1998,10 +1982,9 @@ xfinishdraw(void)
 		memset(xw.unseen, 0, win.h);
 		wbufrows(b, h);
 	}
-	wbelow(h);
 	s = xw.surface;
-	if (h < win.h) {
-		wtop(b->buf, h);
+	if (layer) {
+		wtop(direct ? b->dma : b->buf, h);
 		s = xw.topsurface;
 	} else {
 		wl_surface_attach(s, direct ? b->dma : b->buf, 0, 0);
@@ -2014,12 +1997,12 @@ xfinishdraw(void)
 			;
 		wl_surface_damage_buffer(s, 0, y0, win.w, y - y0);
 	}
-	if (h == win.h && xw.topon) {
+	if (!layer && xw.topon) {
 		/* the window has its picture itself again */
 		wl_surface_attach(xw.topsurface, NULL, 0, 0);
 		wl_surface_commit(xw.topsurface);
 		xw.topon = 0;
-	} else if (h < win.h) {
+	} else if (layer) {
 		wl_surface_commit(xw.topsurface);
 	}
 	memset(xw.dmg, 0, win.h);
