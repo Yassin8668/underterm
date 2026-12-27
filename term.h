@@ -145,6 +145,9 @@ void selclear(void);
 void selinit(void);
 void selstart(int, int, int);
 void selextend(int, int, int, int);
+int selfollow(void);
+void selfollowed(void);
+int selshift(void);
 int selected(int, int);
 char *getsel(void);
 

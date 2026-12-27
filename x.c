@@ -876,13 +876,30 @@ barkey(KeySym k, uint state)
 
 /*
  * A selection dragged past the first or the last row: the view scrolls for as
- * long as the pointer is there, faster further out and after a while.
+ * long as the pointer is there, faster further out and after a while. On the
+ * alternate screen the program is asked to scroll, as by the wheel, where the
+ * button was pressed; what it does then is followed (selshift).
  */
 static struct {
 	int dir;           /* 1 back, -1 forward */
 	struct timespec since, next;
 	XEvent e;          /* where the pointer is */
+	XEvent from;       /* where it was pressed */
+	int app;           /* it is the program that scrolls */
+	struct timespec at; /* when it was asked last */
+	int asked;         /* so many turns of the wheel are not answered yet */
+	int vain;          /* and so many times nothing came of it */
+	int lines;         /* what one of them scrolls by */
 } dragscroll;
+
+static void
+msafter(struct timespec *t, const struct timespec *now, int ms)
+{
+	*t = *now;
+	t->tv_nsec += ms * 1000000L;
+	t->tv_sec += t->tv_nsec / 1000000000L;
+	t->tv_nsec %= 1000000000L;
+}
 
 static void
 dragscrollat(XEvent *e)
@@ -893,13 +910,72 @@ dragscrollat(XEvent *e)
 	      y >= win.vborderpx + win.th || y >= win.h - 1 ? -1 : 0;
 	if (dir != dragscroll.dir) {
 		clock_gettime(CLOCK_MONOTONIC, &dragscroll.since);
-		dragscroll.next = dragscroll.since;
-		dragscroll.next.tv_nsec += 120 * 1000000L; /* not when just touched */
-		dragscroll.next.tv_sec += dragscroll.next.tv_nsec / 1000000000L;
-		dragscroll.next.tv_nsec %= 1000000000L;
+		/* not when just touched */
+		msafter(&dragscroll.next, &dragscroll.since, 120);
+		dragscroll.asked = dragscroll.vain = 0;
 	}
 	dragscroll.dir = dir;
 	dragscroll.e = *e;
+	if (dir && !dragscroll.app)
+		dragscroll.app = selfollow();
+}
+
+/* The button is let go, or pressed anew. */
+static void
+dragscrollend(void)
+{
+	dragscroll.dir = dragscroll.app = dragscroll.lines = 0;
+	selfollowed();
+}
+
+/* The button is held on a program that scrolls by itself: what it scrolled
+ * by is followed, and it is asked for more. */
+static void
+dragscrollapp(double *timeout)
+{
+	struct timespec now;
+	XEvent e = dragscroll.from;
+	int n = selshift(), out, y = dragscroll.e.xbutton.y, i;
+	double left;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (n) {
+		if (dragscroll.asked) {
+			dragscroll.lines = MAX(dragscroll.lines,
+			                       abs(n) / dragscroll.asked);
+			msafter(&dragscroll.next, &dragscroll.at, 40);
+		}
+		dragscroll.asked = dragscroll.vain = 0;
+		mousesel(&dragscroll.e, 0);
+	}
+	if (!dragscroll.dir || !(buttons & 1))
+		return;
+	if ((left = TIMEDIFF(dragscroll.next, now)) <= 0) {
+		/* at the end of its text nothing comes any more */
+		if (dragscroll.asked && ++dragscroll.vain > 3)
+			return;
+		/* no more at once than leaves some of the text to be seen: by
+		 * that it is known how far it went */
+		out = dragscroll.dir > 0 ? win.vborderpx - y :
+		                           y - win.vborderpx - win.th;
+		n = !dragscroll.lines ? 1 : MIN((1 + MAX(out, 0) / win.ch) *
+				(1 + TIMEDIFF(now, dragscroll.since) / 1000),
+				win.th / win.ch / 4 / dragscroll.lines);
+		dragscroll.asked = MAX(n, 1);
+		e.type = ButtonPress;
+		e.xbutton.state = 0;
+		e.xbutton.button = dragscroll.dir > 0 ? Button4 : Button5;
+		for (i = 0; i < dragscroll.asked; i++) {
+			if (IS_SET(MODE_MOUSE))
+				mousereport(&e);
+			else
+				ttywrite(dragscroll.dir > 0 ? "\031" : "\005", 1, 1);
+		}
+		dragscroll.at = now;
+		left = 250;
+		msafter(&dragscroll.next, &now, left);
+	}
+	*timeout = *timeout < 0 ? left : MIN(*timeout, left);
 }
 
 /* Scrolls if it is time to; *timeout becomes the time to the next step. */
@@ -910,6 +986,10 @@ dragscrolltick(double *timeout)
 	double left;
 	int back = 0, n, y = dragscroll.e.xbutton.y, out;
 
+	if (dragscroll.app) {
+		dragscrollapp(timeout);
+		return;
+	}
 	if (!dragscroll.dir)
 		return;
 	n = tscrollback(&back);
@@ -924,10 +1004,7 @@ dragscrolltick(double *timeout)
 		kscroll(dragscroll.dir * MIN(n, tpagerows()));
 		mousesel(&dragscroll.e, 0);
 		left = 30;
-		dragscroll.next = now;
-		dragscroll.next.tv_nsec += 30 * 1000000L;
-		dragscroll.next.tv_sec += dragscroll.next.tv_nsec / 1000000000L;
-		dragscroll.next.tv_nsec %= 1000000000L;
+		msafter(&dragscroll.next, &now, left);
 	}
 	*timeout = *timeout < 0 ? left : MIN(*timeout, left);
 }
@@ -1025,20 +1102,31 @@ bpress(XEvent *e)
 		return;
 	}
 
+	/* the wheel is turned while a selection is dragged: it goes on over
+	 * what the program scrolls to */
+	if (BETWEEN(btn, 4, 5) && buttons & 1 && !b1app && !b1click &&
+	    !dragscroll.app)
+		dragscroll.app = selfollow();
+
 	/* left button always selects, even when the application grabs the mouse */
 	if (IS_SET(MODE_MOUSE) && btn != Button1 && !forced(e->xbutton.state)) {
 		mousereport(e);
 		return;
 	}
 
-	if (mouseaction(e, 0))
+	if (mouseaction(e, 0)) {
+		/* (the wheel, while a selection is dragged) */
+		if (buttons & 1 && !b1app && !b1click && !dragscroll.app)
+			mousesel(e, 0);
 		return;
+	}
 
 	if (btn == Button1) {
 		b1click = IS_SET(MODE_MOUSE) && !forced(e->xbutton.state);
 		if (b1click)
 			b1press = *e;
-		dragscroll.dir = 0;
+		dragscrollend();
+		dragscroll.from = dragscroll.e = *e;
 		b1snap = clicksnap(e);
 		if (b1click && (IS_SET(MODE_MOUSEMOTION) || IS_SET(MODE_MOUSEMANY)) &&
 		    isframe(getglyphat(evcol(e), evrow(e)).u)) {
@@ -1477,7 +1565,10 @@ brelease(XEvent *e)
 		buttons &= ~(1 << (btn-1));
 
 	if (btn == Button1) {
-		dragscroll.dir = 0;
+		if (dragscroll.app) { /* what has scrolled until now */
+			selshift();
+			dragscroll.dir = 0;
+		}
 		if (bar.drag) {
 			bar.drag = 0;
 			return;
@@ -1517,6 +1608,7 @@ brelease(XEvent *e)
 	}
 	if (btn == Button1) {
 		mousesel(e, 1);
+		dragscrollend();
 		/* a finished selection also goes to the clipboard (Ctrl+V pastes
 		 * it); a click that selected nothing leaves it as it was */
 		copysel(b1snap, 0);

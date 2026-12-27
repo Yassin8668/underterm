@@ -397,6 +397,8 @@ static int rowlenfrom(Line, int, int);
 static void selnormalize(void);
 static int tselected(int, int);
 static void selscroll(int, int);
+static Line selline(int);
+static void selgone(void);
 static void selsnap(int *, int *, int);
 
 size_t utf8decode(const char *, Rune *, size_t);
@@ -426,6 +428,23 @@ static struct {
 } find;
 int histsize = HISTSIZE;
 static Selection sel;
+/*
+ * A selection dragged on through a program that scrolls by itself (a pager on
+ * the alternate screen): the terminal has no scrollback of it. The rows that
+ * scroll are followed from one picture to the next, and what leaves the
+ * screen is kept here for as long as it is selected.
+ */
+#define SDOCMAX 20000
+static struct {
+	int on;         /* it is known which rows scroll: r0 to r1 */
+	int held;       /* the button is still down */
+	int r0, r1;
+	Line *row;      /* the text, of which row[at] is on the screen at r0 */
+	int n, at;
+	Line *was;      /* the screen when it was looked at last */
+	Line none;      /* an empty row */
+	int rows;
+} sdoc;
 static CSIEscape csiescseq;
 static STREscape strescseq;
 static int iofd = 1;
@@ -631,13 +650,243 @@ tlinelen(int y)
 {
 	int i = term.col;
 
-	if (HLINE(y)[i - 1].mode & ATTR_WRAP)
+	if (selline(y)[i - 1].mode & ATTR_WRAP)
 		return i;
 
-	while (i > 0 && HLINE(y)[i - 1].u == ' ')
+	while (i > 0 && selline(y)[i - 1].u == ' ')
 		--i;
 
 	return i;
+}
+
+/* Row y of what can be selected. */
+static Line
+selline(int y)
+{
+	int i = sdoc.at + y - sdoc.r0;
+
+	if (!sdoc.on)
+		return HLINE(y);
+	/* (one that never scrolled was empty: selshift found it the same) */
+	return BETWEEN(i, 0, sdoc.n - 1) ? sdoc.row[i] : sdoc.none;
+}
+
+static void
+sdocfree(void)
+{
+	int i;
+
+	for (i = 0; i < sdoc.n; i++)
+		free(sdoc.row[i]);
+	for (i = 0; sdoc.was && i < sdoc.rows; i++)
+		free(sdoc.was[i]);
+	free(sdoc.row);
+	free(sdoc.was);
+	free(sdoc.none);
+	memset(&sdoc, 0, sizeof(sdoc));
+}
+
+static int
+sametext(const Glyph *a, const Glyph *b)
+{
+	int x;
+
+	for (x = 0; x < term.col && a[x].u == b[x].u; x++)
+		;
+	return x == term.col;
+}
+
+static int
+blankrow(const Glyph *l)
+{
+	int x;
+
+	for (x = 0; x < term.col && (l[x].u == ' ' || !l[x].u); x++)
+		;
+	return x == term.col;
+}
+
+/* Rows r0 to r1 of a screen, put in their place in the text. */
+static void
+sdocput(Line *from)
+{
+	int y;
+
+	for (y = sdoc.r0; y <= sdoc.r1; y++)
+		memcpy(sdoc.row[sdoc.at + y - sdoc.r0], from[y],
+		       term.col * sizeof(Glyph));
+}
+
+/* Rows r0 to r1 are now those of the text from `at` on: room for them. */
+static int
+sdocroom(int at)
+{
+	int i, before = MAX(-at, 0);
+	int n = MAX(sdoc.n, at + sdoc.r1 - sdoc.r0 + 1) + before;
+
+	if (n > SDOCMAX)
+		return 0;
+	sdoc.row = xrealloc(sdoc.row, n * sizeof(Line));
+	memmove(sdoc.row + before, sdoc.row, sdoc.n * sizeof(Line));
+	for (i = 0; i < n; i++) {
+		if (!BETWEEN(i, before, before + sdoc.n - 1))
+			sdoc.row[i] = xcalloc(term.col, sizeof(Glyph));
+	}
+	sdoc.n = n;
+	sdoc.at = at + before;
+	return 1;
+}
+
+/* The left button is held on a program with a screen of its own, and it is
+ * asked to scroll: 1 if that can be followed. */
+int
+selfollow(void)
+{
+	int y;
+
+	if (!IS_SET(MODE_ALTSCREEN) || !sel.alt || sel.ob.x == -1 ||
+	    sel.mode == SEL_IDLE)
+		return 0;
+	if (sdoc.held)
+		return 1;
+	sdocfree();
+	/* words and lines are no longer looked for: this end stays as it is */
+	if (sel.snap) {
+		if (sel.oe.y < sel.ob.y || (sel.oe.y == sel.ob.y && sel.oe.x < sel.ob.x))
+			sel.ob.x = sel.ne.x, sel.ob.y = sel.ne.y;
+		else
+			sel.ob.x = sel.nb.x, sel.ob.y = sel.nb.y;
+		sel.snap = 0;
+	}
+	sdoc.held = 1;
+	sdoc.rows = term.row;
+	sdoc.none = xcalloc(term.col, sizeof(Glyph));
+	for (y = 0; y < term.col; y++)
+		sdoc.none[y].u = ' ';
+	sdoc.was = xmalloc(term.row * sizeof(Line));
+	for (y = 0; y < term.row; y++) {
+		sdoc.was[y] = xmalloc(term.col * sizeof(Glyph));
+		memcpy(sdoc.was[y], term.line[y], term.col * sizeof(Glyph));
+	}
+	return 1;
+}
+
+/* No more of that: what is selected stays selected. */
+void
+selfollowed(void)
+{
+	sdoc.held = 0;
+}
+
+/* From row y on that moved by d: the last of the empty rows beside it that
+ * moved with it. */
+static int
+camealong(int y, int d, int step)
+{
+	int last = y;
+
+	for (y += step; BETWEEN(y, 0, term.row - 1) &&
+	     BETWEEN(y - d, 0, term.row - 1) &&
+	     sametext(term.line[y], sdoc.was[y-d]); y += step) {
+		if (!sametext(term.line[y], sdoc.was[y]))
+			last = y;
+	}
+	return last;
+}
+
+/*
+ * How far the program has scrolled since this was last asked (down is more
+ * than 0). It is the way by which most of the rows that changed are found
+ * again; those that are not (a status line) do not scroll.
+ */
+int
+selshift(void)
+{
+	int c0 = term.row, c1 = -1, y, d, n, a, b, changed = 0;
+	int best = 0, by = 0, r0 = 0, r1 = 0, grow = 0;
+
+	if (!sdoc.held || !IS_SET(MODE_ALTSCREEN))
+		return 0;
+	for (y = 0; y < term.row; y++) {
+		if (sametext(term.line[y], sdoc.was[y]))
+			continue;
+		c0 = MIN(c0, y);
+		c1 = y;
+		changed += !blankrow(term.line[y]);
+	}
+	if (c1 < 0)
+		return 0;
+	for (d = 1 - term.row; d < term.row; d++) {
+		n = 0;
+		a = b = -1;
+		for (y = MAX(c0, d); y <= MIN(c1, term.row - 1 + d); y++) {
+			if (term.line[y][0].u != sdoc.was[y-d][0].u ||
+			    !sametext(term.line[y], sdoc.was[y-d]) ||
+			    blankrow(term.line[y]) ||
+			    sametext(term.line[y], sdoc.was[y]))
+				continue;
+			n++;
+			a = a < 0 ? y : a;
+			b = y;
+		}
+		if (n && n >= best) {
+			a = camealong(a, d, -1);
+			b = camealong(b, d, +1);
+		}
+		if (n > best || (n == best && n && abs(d) < abs(by))) {
+			best = n;
+			by = d;
+			r0 = MIN(a, a - d);
+			r1 = MAX(b, b - d);
+		}
+	}
+	/* rows that are new are not to be found, nor are those that changed
+	 * for another reason */
+	if (!by || 2 * best < changed - abs(by))
+		by = 0;
+	if (by) {
+		if (!sdoc.on) {
+			sdoc.r0 = r0;
+			sdoc.r1 = r1;
+			by = sdocroom(0) ? by : 0;
+		} else {
+			grow = MAX(sdoc.r0 - r0, 0);
+			sdoc.r0 -= grow;
+			sdoc.r1 = MAX(sdoc.r1, r1);
+			if (!sdocroom(sdoc.at - grow)) {
+				sdoc.r0 += grow;
+				by = 0;
+			}
+		}
+	}
+	if (by) {
+		sdocput(sdoc.was);
+		if (sdocroom(sdoc.at - by)) {
+			sdoc.on = 1;
+			sel.ob.y += by;
+			sel.oe.y += by;
+		} else {
+			by = 0;
+		}
+	}
+	if (sdoc.on)
+		sdocput(term.line);
+	for (y = 0; y < term.row; y++)
+		memcpy(sdoc.was[y], term.line[y], term.col * sizeof(Glyph));
+	if (by) {
+		LIMIT(sel.oe.y, sdoc.r0, sdoc.r1);
+		selnormalize();
+		tsetdirt(0, term.row - 1);
+	}
+	return by;
+}
+
+/* The program wrote where the selection is. */
+static void
+selgone(void)
+{
+	if (!sdoc.held)
+		selclear();
 }
 
 void
@@ -671,6 +920,8 @@ selextend(int col, int row, int type, int done)
 	}
 
 	row -= term.scr;
+	if (sdoc.on)
+		LIMIT(row, sdoc.r0, sdoc.r1);
 	oldey = sel.oe.y;
 	oldex = sel.oe.x;
 	oldsby = sel.nb.y;
@@ -727,7 +978,8 @@ int
 tselected(int x, int y)
 {
 	if (sel.mode == SEL_EMPTY || sel.ob.x == -1 ||
-			sel.alt != IS_SET(MODE_ALTSCREEN))
+			sel.alt != IS_SET(MODE_ALTSCREEN) ||
+			(sdoc.on && !BETWEEN(y, sdoc.r0, sdoc.r1)))
 		return 0;
 
 	if (sel.type == SEL_RECTANGULAR)
@@ -838,17 +1090,17 @@ getsel(void)
 		}
 
 		if (sel.type == SEL_RECTANGULAR) {
-			gp = &HLINE(y)[sel.nb.x];
+			gp = &selline(y)[sel.nb.x];
 			lastx = sel.ne.x;
 		} else {
-			gp = &HLINE(y)[sel.nb.y == y ? sel.nb.x : 0];
+			gp = &selline(y)[sel.nb.y == y ? sel.nb.x : 0];
 			lastx = (sel.ne.y == y) ? sel.ne.x : term.col-1;
 		}
-		last = &HLINE(y)[MIN(lastx, linelen-1)];
+		last = &selline(y)[MIN(lastx, linelen-1)];
 		/* the row below goes on with this one: one line, and the blanks
 		 * at the end of the row are in the middle of it */
 		wrapped = sel.type != SEL_RECTANGULAR && lastx == term.col-1 &&
-		          HLINE(y)[term.col-1].mode & ATTR_WRAP;
+		          selline(y)[term.col-1].mode & ATTR_WRAP;
 		while (!wrapped && last >= gp && last->u == ' ')
 			--last;
 
@@ -884,6 +1136,7 @@ getsel(void)
 void
 selclear(void)
 {
+	sdocfree();
 	if (sel.ob.x == -1)
 		return;
 	sel.mode = SEL_IDLE;
@@ -1746,8 +1999,10 @@ tgetall(void)
 {
 	Selection keep = sel;
 	char *s;
+	int on = sdoc.on;
 
 	twall();
+	sdoc.on = 0;
 	sel.type = SEL_REGULAR;
 	sel.snap = 0;
 	sel.alt = IS_SET(MODE_ALTSCREEN);
@@ -1759,6 +2014,7 @@ tgetall(void)
 	selnormalize();
 	s = getsel();
 	sel = keep;
+	sdoc.on = on;
 	return s;
 }
 
@@ -3284,6 +3540,10 @@ selscroll(int orig, int n)
 
 	if (sel.ob.x == -1 || sel.alt != IS_SET(MODE_ALTSCREEN))
 		return;
+	if (sdoc.held || sdoc.on) { /* (selshift sees to it) */
+		selgone();
+		return;
+	}
 
 	if (BETWEEN(sel.nb.y, top, term.bot) != BETWEEN(sel.ne.y, top, term.bot)) {
 		selclear();
@@ -3471,7 +3731,7 @@ tclearregion(int x1, int y1, int x2, int y2)
 		if (sel.ob.x != -1 && BETWEEN(y, sel.nb.y, sel.ne.y)) {
 			for (x = x1; x <= x2; x++) {
 				if (tselected(x, y)) {
-					selclear();
+					selgone();
 					break;
 				}
 			}
@@ -3535,7 +3795,7 @@ void tcreateimgplaceholder(uint32_t image_id, uint32_t placement_id, int cols,
 				break;
 			Glyph *gp = &term.line[y][x];
 			if (tselected(x, y))
-				selclear();
+				selgone();
 			if (text_underneath) {
 				Glyph *to_save = gp;
 				// If there is already a classic placeholder,
@@ -3695,6 +3955,8 @@ selectedrow(int y)
 {
 	if (sel.mode == SEL_EMPTY || sel.ob.x == -1 ||
 	    sel.alt != IS_SET(MODE_ALTSCREEN))
+		return 0;
+	if (sdoc.on && !BETWEEN(y, sdoc.r0, sdoc.r1))
 		return 0;
 	return BETWEEN(y - term.scr, sel.nb.y, sel.ne.y);
 }
@@ -5246,7 +5508,7 @@ check_control_code:
 		return;
 	}
 	if (tselected(term.c.x, term.c.y))
-		selclear();
+		selgone();
 
 	// wcwidth is broken on some systems, set the width to 0 if it's a known
 	// diacritic used for images.
