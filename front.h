@@ -197,6 +197,9 @@ static int bgblur = 0;
  * of it the background covers, 0 to 1 (Wayland only) */
 static char *bgimage = "none";
 static float bgtint = 0.8;
+/* programs may put another picture there (OSC 1337): whatever is shown could,
+ * also from another machine */
+static int bgchange = 0;
 /* the cursor blinks, half of it so many ms long, until it has not moved for so
  * many seconds (0: always) */
 static int cursorblink = 0;

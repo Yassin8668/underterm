@@ -87,6 +87,9 @@
 #background-image = none
 # how much of the picture the background colour covers: 0 nothing, 1 all of it
 #background-tint = 0.8
+# programs may put another picture there (OSC 1337 SetBackgroundImageFile), any
+# PNG file you can read, also one that runs on another machine
+#background-change = false
 
 # ---- scrollback, mouse and clipboard ----
 

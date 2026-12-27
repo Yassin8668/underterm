@@ -162,7 +162,7 @@ GNOME draws no title bar for Wayland programs, so there underterm has its own, i
 
 `background-opacity = 0.85` lets some of what is behind the window through its background; text, pictures and cells with a background of their own stay solid. `background-blur = true` asks the desktop to blur it, which those with ext-background-effect do, niri 26.04 for one (there it is the wallpaper that shows, unless a window rule has `background-effect { xray false; }`); GNOME does not. Both are for Wayland, open windows follow at once, and they cost no more memory or processor time in underterm.
 
-`background-image = ~/Pictures/terminal.png` puts a PNG behind the text, stretched over the window, and `background-tint` (0 to 1) says how much of it the background colour covers. It is a surface of its own that the compositor scales, so scrolling, clearing, full-screen programs and new window sizes leave it alone. It is for Wayland and takes the place of `background-opacity`. A program can change it for its window with iTerm2's sequence, an empty name brings back that of the settings:
+`background-image = ~/Pictures/terminal.png` puts a PNG behind the text, stretched over the window, and `background-tint` (0 to 1) says how much of it the background colour covers. It is a surface of its own that the compositor scales, so scrolling, clearing, full-screen programs and new window sizes leave it alone. It is for Wayland and takes the place of `background-opacity`. With `background-change = true` a program can change it for its window with iTerm2's sequence, an empty name brings back that of the settings (off by default, as anything shown in the window could do it, also from another machine):
 
 ```sh
 printf '\e]1337;SetBackgroundImageFile=%s\a' "$(printf %s /path/to/picture.png | base64 -w0)"
@@ -206,7 +206,7 @@ mouse = back paste
 | Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
 | Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground`, `palette` |
 | Cursor | `cursor-shape`, `cursor-thickness`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-stop`, `cursor-trail`, `cursor-trail-fast`, `cursor-trail-slow`, `cursor-trail-distance` |
-| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur`, `background-image`, `background-tint` |
+| Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur`, `background-image`, `background-tint`, `background-change` |
 | Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-on-select`, `copy-notice`, `clipboard-write`, `link-open` |
 | Drawing | `min-latency`, `max-latency`, `picture-memory`, `picture-files` |
 | Of windows opened from then on | `shell`, `term`, `columns`, `rows` |

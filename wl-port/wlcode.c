@@ -1396,12 +1396,17 @@ wallsize(void)
 static void
 wallpaper(void)
 {
-	const char *want = wall.asked ? wall.asked : bgimage, *home = getenv("HOME");
+	const char *want, *home = getenv("HOME");
 	char path[PATH_MAX];
 	struct wl_buffer *b;
 	struct timespec t;
 	struct stat st;
 
+	if (!bgchange) { /* (no more, maybe: the settings are read again) */
+		free(wall.asked);
+		wall.asked = NULL;
+	}
+	want = wall.asked ? wall.asked : bgimage;
 	if (!strcmp(want, "none") || !xw.subcompositor || !xw.viewporter)
 		path[0] = '\0';
 	else if (!strncmp(want, "~/", 2) && home)
@@ -1451,6 +1456,8 @@ wallpaper(void)
 void
 xsetbackground(const char *path)
 {
+	if (!bgchange)
+		return;
 	free(wall.asked);
 	wall.asked = path && *path ? xstrdup(path) : NULL;
 	wall.change = 1;

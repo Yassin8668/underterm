@@ -631,6 +631,7 @@ static struct setting {
 	{ "background-blur",   SET_BOOL,    &bgblur },
 	{ "background-image",  SET_TEXT,    &bgimage },
 	{ "background-tint",   SET_FLOAT,   &bgtint, 0, 1 },
+	{ "background-change", SET_BOOL,    &bgchange },
 	{ "scrollback",        SET_INT,     &scrollback, 0, 10000000 },
 	{ "wheel-lines",       SET_INT,     &wheellines, 1, 1000 },
 	{ "word-delimiters",   SET_CHARS,   &worddelimiters },
