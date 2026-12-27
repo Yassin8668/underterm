@@ -15,7 +15,7 @@
           version = builtins.head (builtins.match ".*\nVERSION = ([0-9.]+)\n.*"
             (builtins.readFile ./config.mk));
           src = self;
-          nativeBuildInputs = with pkgs; [ pkg-config python3 wayland-scanner ncurses ];
+          nativeBuildInputs = with pkgs; [ pkg-config wayland-scanner ncurses ];
           buildInputs = with pkgs; [
             wayland wayland-protocols libxkbcommon pixman fontconfig freetype
             harfbuzz libpng zlib libx11 libxext libxft libxrender libxcb imlib2

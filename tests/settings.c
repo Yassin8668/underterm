@@ -18,7 +18,7 @@
 
 #define XC_xterm 152
 #define XftXlfdParse(s, a, b) NULL
-#include "bin/settings-types.h" /* the types of config.h, from x.c */
+#include "bin/settings-types.h" /* the types of config.h, from front.h */
 
 #define XStringToKeysym keysymof /* a few are enough here */
 static KeySym
@@ -40,7 +40,7 @@ ACTION(previewimage) ACTION(showimageinfo) ACTION(togglegrdebug)
 ACTION(dumpgrstate) ACTION(unloadimages) ACTION(toggleimages)
 
 #include "../config.def.h"
-#include "bin/settings-vars.h" /* the settings that are variables of x.c */
+#include "bin/settings-vars.h" /* the settings that are variables of front.h */
 
 static char *opt_font, *usedfont;
 static double usedfontsize, defaultfontsize;

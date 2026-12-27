@@ -2,8 +2,7 @@
 /*
  * The user's files: settings, keys and colours over those of config.h. They
  * are read at start and again whenever they change, and what they set shows
- * in the windows that are open. A part of x.c (and of what wl-port/mkwl.py
- * and android/mkandroid.py make of it), in a file of its own so that
+ * in the windows that are open. A part of front.c, in a file of its own so that
  * tests/settings.c can try it without a window.
  */
 #include <poll.h>

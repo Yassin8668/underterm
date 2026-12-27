@@ -1,9 +1,10 @@
 /* See LICENSE for license details. */
 /*
- * The Android front end: x.c with the window and the input done by the app
- * around it (host.c and the Kotlin view), the fonts by FreeType and
- * fontconfig and the drawing by pixman, as on Wayland (wl-port/shim.c).
+ * The Wayland front end: front.c with the window, the input and the fonts done
+ * by Wayland, xkbcommon, FreeType and pixman. What draws the cells is the
+ * code of front.c, over the few Xft calls written out below.
  */
+#include <malloc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -17,9 +18,12 @@
 #include <ctype.h>
 #include <string.h>
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/select.h>
+#include <sys/sysmacros.h>
+#include <sys/timerfd.h>
 #include <sys/wait.h>
 #include <strings.h>
 #include <wctype.h>
@@ -27,6 +31,10 @@
 #include <time.h>
 #include <unistd.h>
 #include <libgen.h>
+#include <wayland-client.h>
+#include <wayland-cursor.h>
+#include <xkbcommon/xkbcommon.h>
+#include <xkbcommon/xkbcommon-compose.h>
 #include <pixman.h>
 #include <fontconfig/fontconfig.h>
 #include <fontconfig/fcfreetype.h>
@@ -34,11 +42,20 @@
 #include FT_FREETYPE_H
 #include FT_SYNTHESIS_H
 #include <X11/keysym.h> /* the names of the key symbols, nothing of X */
-#include <pthread.h>
-#include "android.h"
+#include <linux/input-event-codes.h>
+#include <linux/udmabuf.h>
 
+#include "xdg-shell.h"
+#include "xdg-decoration-unstable-v1.h"
+#include "ext-background-effect-v1.h"
+#include "viewporter.h"
+#include "fractional-scale-v1.h"
+#include "primary-selection-unstable-v1.h"
+#include "cursor-shape-v1.h"
+#include "text-input-unstable-v3.h"
+#include "linux-dmabuf-v1.h"
 
-/* the X names config.h and the code taken from x.c use */
+/* the X names config.h and front.c use */
 typedef uint32_t KeySym;
 typedef unsigned long Atom;
 typedef uint32_t Time;
@@ -60,6 +77,8 @@ typedef struct { unsigned long pixel; XRenderColor color; } XftColor;
 typedef struct { short x, y; unsigned short width, height; } XRectangle;
 typedef struct { short xOff; } XGlyphInfo;
 typedef struct { int unused; } XftDraw;
+
+void grwl_seethrough(int); /* grwl.h: the window's pixels keep their alpha */
 
 /* a glyph as it is put on the window */
 typedef struct {
@@ -89,51 +108,7 @@ typedef struct { XftFont *font; FT_UInt glyph; short x, y; } XftGlyphFontSpec;
 #define XftPatternGetInteger FcPatternGetInteger
 #define XftColorFree(d, v, c, col)
 #define XftXlfdParse(s, a, b) NULL
-
-/* Keys by X's names for them: those config.h has one for, X itself knows
- * two thousand. */
-static KeySym
-XStringToKeysym(const char *s)
-{
-	static const struct { const char *name; KeySym sym; } names[] = {
-		{ "Prior", XK_Prior }, { "Next", XK_Next },
-		{ "Num_Lock", XK_Num_Lock }, { "KP_Add", XK_KP_Add },
-		{ "KP_Subtract", XK_KP_Subtract }, { "KP_Enter", XK_KP_Enter },
-		{ "comma", XK_comma }, { "period", XK_period },
-		{ "slash", XK_slash }, { "backslash", XK_backslash },
-		{ "semicolon", XK_semicolon }, { "apostrophe", XK_apostrophe },
-		{ "bracketleft", XK_bracketleft }, { "bracketright", XK_bracketright },
-		{ "grave", XK_grave },
-	};
-	size_t i;
-
-	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-		if (!strcmp(s, names[i].name))
-			return names[i].sym;
-	}
-	return 0;
-}
+#define XStringToKeysym(s) xkb_keysym_from_name(s, XKB_KEYSYM_NO_FLAGS)
 
 #include <hb.h>
 #include <hb-ft.h>
-
-/* What xkbcommon gave on Wayland: the character a key symbol types. */
-static uint32_t
-xkb_keysym_to_utf32(uint32_t k)
-{
-	if ((k >= 0x20 && k <= 0x7e) || (k >= 0xa0 && k <= 0xff))
-		return k;
-	if ((k & 0xff000000) == 0x01000000)
-		return k & 0xffffff;
-	switch (k) {
-	case XK_BackSpace: return 8;
-	case XK_Tab: case XK_KP_Tab: return 9;
-	case XK_Return: case XK_KP_Enter: return 13;
-	case XK_Escape: return 27;
-	case XK_Delete: return 127;
-	case XK_KP_Space: return ' ';
-	}
-	if (k >= XK_KP_0 && k <= XK_KP_9)
-		return '0' + (k - XK_KP_0);
-	return 0;
-}

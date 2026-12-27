@@ -140,7 +140,7 @@ grwl_touch_keep(int y0, int y1)
 void
 xdrawline_back(Line line, int x1, int y1, int x2)
 {
-	xdrawline_back_(line, x1, y1, x2);
+	xdrawline_cells(line, x1, y1, x2);
 }
 
 void

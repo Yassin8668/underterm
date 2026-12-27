@@ -145,7 +145,7 @@ sudo make install
 
 | Build | Needs |
 |---|---|
-| Wayland | wayland-client and wayland-cursor 1.21 or newer, wayland-protocols 1.32 or newer, wayland-scanner, xkbcommon, pixman, fontconfig, freetype, HarfBuzz, libpng, zlib; at build time also python3 and the Xlib headers (for key names; nothing of X is linked) |
+| Wayland | wayland-client and wayland-cursor 1.21 or newer, wayland-protocols 1.32 or newer, wayland-scanner, xkbcommon, pixman, fontconfig, freetype, HarfBuzz, libpng, zlib; at build time also the Xlib headers (for key names; nothing of X is linked) |
 | X11 | Xlib, Xft, Xrender, Xext, xcb, xcb-shm, imlib2, fontconfig, freetype, HarfBuzz, zlib |
 
 GNOME draws no title bar for Wayland programs, so there underterm has its own, in the colours of the text: buttons to hide, maximize and close, dragging, a double click, the window menu on the right button, and the edges to resize by. `title-bar = false` takes it away. Desktops that have their own keep them. The icon comes with `install.sh` or `make install` (GNOME may need a few seconds to see it): a program only unpacked and started has none there.
@@ -272,12 +272,12 @@ Tabs and splits (use the window manager).
 ## How the source is laid out
 
 - `term.c`: the terminal itself: escape sequences, screen, scrollback. Shared by both programs.
-- `x.c`: the X11 window and drawing.
-- `wl-port/`: the Wayland window and drawing. `wl-port/mkwl.py` makes `wl.c` at build time from `x.c`, taking out what talks to X and putting these parts in, so shared drawing logic lives in one place.
-- `settings.h`: the settings, keys and colours of the user's files, `kittyconf.h` what is read from kitty's. Parts of `x.c`.
+- `front.h`, `front.c`: what the three builds share: drawing the cells, keys, mouse, fonts.
+- `x.c`: the X11 window.
+- `wl.c`, `wl-port/`: the Wayland window and drawing.
+- `settings.h`: the settings, keys and colours of the user's files. A part of `front.c`.
 - `graphics.c`: the kitty graphics protocol; `wl-port/grwl.h` is its drawing on Wayland.
-- `android/`: the same for Android: `android/mkandroid.py` makes `gen/android.c` from `x.c` with the Wayland drawing and `android/code.c`; `android/host.c` runs any number of terminals in one process and draws them into Android surfaces.
-- `packaging/`: the package for Arch Linux; `flake.nix` is the one for Nix.
+- `android/`: the same for Android: `android/android.c` puts it together; `android/host.c` runs any number of terminals in one process and draws them into Android surfaces.
 - `tests/`: the terminal core run without a window against random streams, and the picture routines against reference results.
 
 ## Where it comes from

@@ -12,11 +12,12 @@ WLOBJ = wlobj/wl.o wlobj/term.o wlobj/rowcolumn_diacritics_helpers.o wlobj/graph
 	wlobj/fractional-scale-v1.o wlobj/primary-selection-unstable-v1.o \
 	wlobj/cursor-shape-v1.o wlobj/tablet-v2.o wlobj/text-input-unstable-v3.o \
 	wlobj/linux-dmabuf-v1.o wlobj/ext-background-effect-v1.o
-WLPARTS = wl-port/mkwl.py wl-port/head.c wl-port/xwindow.c wl-port/shim.c \
-	wl-port/fonts.c wl-port/curl.c wl-port/titlebar.c wl-port/wlcode.c
+WLPARTS = wl-port/head.h wl-port/xwindow.h wl-port/shim.c wl-port/fonts.c \
+	wl-port/curl.c wl-port/titlebar.c wl-port/wlcode.c
+FRONT = front.h front.c
 X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o
 HDR = arg.h config.h term.h win.h graphics.h khash.h kvec.h
-XHDR = $(HDR) settings.h kittyconf.h settle.h
+XHDR = $(HDR) $(FRONT) settings.h kittyconf.h settle.h
 
 # both programs; `make wayland` or `make x11` for one
 all: wayland x11
@@ -26,7 +27,7 @@ x11: underterm-x11
 config.h:
 	cp config.def.h config.h
 
-# Wayland: wl.c is x.c with what talks to X taken out and the Wayland code put in
+# Wayland
 wlobj/protocols.stamp: Makefile
 	mkdir -p wlobj
 	for p in $(WLPROTOS); do \
@@ -39,10 +40,7 @@ wlobj/protocols.stamp: Makefile
 	done
 	touch $@
 
-wl.c: x.c $(WLPARTS)
-	$(PYTHON) wl-port/mkwl.py
-
-wlobj/wl.o: wl.c $(XHDR) config.mk wlobj/protocols.stamp
+wlobj/wl.o: wl.c $(WLPARTS) $(XHDR) config.mk wlobj/protocols.stamp
 	$(CC) $(WLCFLAGS) -c wl.c -o $@
 wlobj/term.o: term.c $(HDR) config.mk wlobj/protocols.stamp
 	$(CC) $(WLCFLAGS) -c term.c -o $@
@@ -63,7 +61,7 @@ underterm: $(WLOBJ)
 xobj/term.o: term.c $(HDR) config.mk
 	mkdir -p xobj
 	$(CC) $(X11CFLAGS) -c term.c -o $@
-xobj/x.o: x.c $(XHDR) config.mk
+xobj/x.o: x.c x11window.h $(XHDR) config.mk
 	mkdir -p xobj
 	$(CC) $(X11CFLAGS) -c x.c -o $@
 xobj/rowcolumn_diacritics_helpers.o: rowcolumn_diacritics_helpers.c
@@ -80,7 +78,7 @@ check:
 	sh tests/run.sh
 
 clean:
-	rm -rf wlobj xobj wl.c underterm underterm-x11
+	rm -rf wlobj xobj underterm underterm-x11
 
 # installs the programs that were built
 install:
