@@ -21,6 +21,7 @@ build model-draw
 build model-emoji
 build model-parse
 build pump-check -pthread
+build tty-check -pthread
 build settle
 sed -n '/^\/\* types used in config.h/,/^#include "config.h"/p' x.c | grep -v '^#include\|^static.*(const Arg \*);\|^void search' >"$out/settings-types.h"
 { sed -n '/^static int boldbright/,/^static int wheellines/p' x.c; sed -n '/^match(/,/^}/p' x.c | sed '1i static int'; } >"$out/settings-vars.h"
@@ -49,6 +50,7 @@ echo "model-stream: 5000 streams as recorded"
 "$out/model-emoji"
 "$out/model-parse"
 "$out/pump-check"
+"$out/tty-check"
 "$out/settle"
 "$out/model-find"
 "$out/settings"
