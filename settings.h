@@ -609,6 +609,7 @@ static struct setting {
 	{ "cell-width",        SET_FLOAT,   &cwscale, 0.5, 3 },
 	{ "cell-height",       SET_FLOAT,   &chscale, 0.5, 3 },
 	{ "bold-is-bright",    SET_BOOL,    &boldbright },
+	{ "text-gamma",        SET_FLOAT,   &textgamma, 1, 3 },
 	{ "faint-blend",       SET_BOOL,    &faintblend },
 	{ "ligatures",         SET_BOOL,    &ligatures },
 	{ "braille-dot",       SET_FLOAT,   &brailledot, 0.1, 1 },
@@ -1162,7 +1163,7 @@ static int
 reloaduserfiles(int what)
 {
 	char *old = xstrdup(font);
-	float cw = cwscale, ch = chscale;
+	float cw = cwscale, ch = chscale, tg = textgamma;
 	int other;
 
 	/* first: what is made from here on is told */
@@ -1186,7 +1187,7 @@ reloaduserfiles(int what)
 			defaultfontsize = 0;
 			xunloadfonts();
 			xloadfonts(usedfont, 0);
-		} else if (cw != cwscale || ch != chscale) {
+		} else if (cw != cwscale || ch != chscale || tg != textgamma) {
 			/* the same font, in the size it is zoomed to */
 			xunloadfonts();
 			xloadfonts(usedfont, usedfontsize);

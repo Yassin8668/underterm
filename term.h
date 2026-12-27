@@ -149,6 +149,7 @@ int selfollow(void);
 void selfollowed(void);
 int selshift(void);
 int selected(int, int);
+int tcellgoeson(int, int, int (*)(const Glyph *, const Glyph *));
 char *getsel(void);
 
 Glyph getglyphat(int, int);

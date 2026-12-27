@@ -218,6 +218,9 @@ static int faintblend = 0;
 static float brailledot = 0.45f;
 /* "->", "==" and the like as the font joins them (HarfBuzz) */
 static int ligatures = 1;
+/* how much fuller the strokes of the text are: 1 as the font has them, kitty
+ * looks like 1.5 (Wayland only) */
+static float textgamma = 1;
 /* a short notice in the corner when text was copied */
 static int copynotice = 1;
 #ifdef __ANDROID__
@@ -252,6 +255,8 @@ static void xdrawoneimagecell(Glyph, int x, int y);
 static void xclear(int, int, int, int);
 #ifndef WAYLAND
 #define XftDrawBackground XftDrawRect
+#define FIT_ONE 0
+#define FIT_TWO 0
 #endif
 static int xgeommasktogravity(int);
 static int ximopen(Display *);
@@ -2987,6 +2992,30 @@ xfallbackfont(Font *font, Rune rune, int want)
 }
 
 
+/*
+ * The icons of patched fonts (Nerd Fonts) are up to two cells wide, in one: a
+ * blank after one is room for the rest of it, whatever the colour of its text
+ * is. Without that, it is made smaller (Wayland). Not so the pieces that bars
+ * are put together from (U+E0B0 and on): these are as wide as they should be.
+ */
+static int
+isicon(Rune r)
+{
+	return (BETWEEN(r, 0xe000, 0xf8ff) && !BETWEEN(r, 0xe0b0, 0xe0d7)) ||
+	       BETWEEN(r, 0xf0000, 0x10fffd);
+}
+
+/* Whether what is in cell a may go on into b, right of it. */
+static int
+goeson(const Glyph *a, const Glyph *b)
+{
+	const ushort seen = ATTR_IMAGE | ATTR_WIDE | ATTR_WDUMMY | ATTR_REVERSE |
+	                    ATTR_UNDERLINE | ATTR_STRUCK;
+
+	return b->u == ' ' && (!ATTRCMP(*a, *b) || (a->bg == b->bg &&
+	       !(a->mode & seen) && !(b->mode & seen)));
+}
+
 int
 xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x, int y)
 {
@@ -3128,6 +3157,12 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 
 	if (ligatures && numspecs > 1)
 		hbligatures(specs, runes, cells, numspecs);
+	for (i = 0; i < numspecs; i++) {
+		if (isicon(runes[i]) && specs[i].font &&
+		    !(cells[i]->mode & (ATTR_WIDE | ATTR_IMAGE)))
+			specs[i].glyph |= i + 1 < numspecs &&
+				goeson(cells[i], cells[i+1]) ? FIT_TWO : FIT_ONE;
+	}
 	return numspecs;
 }
 
@@ -3454,6 +3489,9 @@ xdrawglyph(Glyph g, int x, int y)
 	XftGlyphFontSpec spec;
 
 	numspecs = xmakeglyphfontspecs(&spec, &g, 1, x, y);
+	/* (the part of an icon that is in this cell) */
+	if (spec.glyph & FIT_ONE && tcellgoeson(x, y, goeson))
+		spec.glyph ^= FIT_ONE | FIT_TWO;
 	if (tunderline(y)[x].mode & ATTR_IMAGE) {
 		drawpass = 1;
 		xdrawglyphfontspecs(&spec, g, numspecs, x, y);
@@ -4000,7 +4038,8 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 			continue;
 		if (selected(x, y1))
 			new.mode ^= ATTR_REVERSE;
-		if (i > 0 && ATTRCMP(base, new)) {
+		if (i > 0 && ATTRCMP(base, new) &&
+		    !(isicon(line[x-1].u) && goeson(&base, &new))) {
 			xdrawglyphfontspecs(specs, base, i, ox, y1);
 			if (images && base.mode & ATTR_IMAGE)
 				xdrawimages(base, line, ox, y1, x);

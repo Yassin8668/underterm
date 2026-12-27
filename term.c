@@ -7046,6 +7046,13 @@ tdirtrows(int top, int bot)
 	tsetdirt(top, bot);
 }
 
+/* What says of the cell at x, y and the one right of it, in an unscrolled view. */
+int
+tcellgoeson(int x, int y, int (*says)(const Glyph *, const Glyph *))
+{
+	return x + 1 < term.col && says(&term.line[y][x], &term.line[y][x+1]);
+}
+
 /*
  * The link at a cell of the screen as shown: the address (to free), and
  * the first and last cell of it (it may go on over wrapped rows). NULL

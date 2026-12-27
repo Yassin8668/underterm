@@ -292,6 +292,62 @@ wscaled(pixman_image_t *src, pixman_format_code_t fmt, double s, int *w, int *h)
 	return dst;
 }
 
+/* An icon in the room there is for it (FIT_ONE, FIT_TWO). */
+static WGlyph *wglyph(XftFont *, FT_UInt);
+
+static WGlyph *
+wfitted(XftFont *f, FT_UInt idx)
+{
+	WGlyph g = *wglyph(f, idx & ~(FIT_ONE | FIT_TWO));
+	int i, w = g.w, h = g.h, room = idx & FIT_TWO ? 2 * win.cw : win.cw;
+	pixman_image_t *img;
+
+	for (i = 0; i < f->nfit; i++) {
+		if (f->fit[i].idx == idx)
+			return &f->fit[i].g;
+	}
+	if (g.img && w > room) {
+		/* (a copy: that one is given up) */
+		img = pixman_image_create_bits(g.color ? PIXMAN_a8r8g8b8 : PIXMAN_a8,
+				w, h, NULL, 0);
+		if (img) {
+			memcpy(pixman_image_get_data(img), pixman_image_get_data(g.img),
+			       (size_t)h * pixman_image_get_stride(img));
+			g.img = wscaled(img, pixman_image_get_format(img),
+					(double)room / w, &w, &h);
+			g.top -= (g.h - h) / 2;
+			g.w = w;
+			g.h = h;
+		} else {
+			g.img = NULL;
+		}
+	} else if (g.img) {
+		pixman_image_ref(g.img);
+	}
+	g.left = MAX(MIN(g.left, room - w), 0);
+	f->fit = xrealloc(f->fit, (f->nfit + 1) * sizeof(*f->fit));
+	f->fit[f->nfit].idx = idx;
+	f->fit[f->nfit].g = g;
+	return &f->fit[f->nfit++].g;
+}
+
+/* The coverages of an outline, w of them, with fuller strokes. */
+static void
+wfuller(unsigned char *p, int w)
+{
+	static unsigned char is[256];
+	static float made = 1;
+	int i;
+
+	if (made != textgamma) {
+		made = textgamma;
+		for (i = 0; i < 256; i++)
+			is[i] = lround(255 * pow(i / 255.0, 1 / made));
+	}
+	for (i = 0; i < w; i++)
+		p[i] = is[p[i]];
+}
+
 static WGlyph *
 wglyph(XftFont *f, FT_UInt idx)
 {
@@ -302,6 +358,8 @@ wglyph(XftFont *f, FT_UInt idx)
 	unsigned char *src, *dst;
 	int x, y, w, h, stride;
 
+	if (idx & (FIT_ONE | FIT_TWO))
+		return wfitted(f, idx);
 	if (idx >= f->nglyphs)
 		idx = 0;
 	if ((g = f->glyphs[idx]))
@@ -339,6 +397,8 @@ wglyph(XftFont *f, FT_UInt idx)
 				dst[x] = src[x >> 3] & (0x80 >> (x & 7)) ? 0xff : 0;
 		} else {
 			memcpy(dst, src, fmt == PIXMAN_a8 ? w : w * 4);
+			if (fmt == PIXMAN_a8 && textgamma != 1)
+				wfuller(dst, w);
 		}
 	}
 	g->color = fmt == PIXMAN_a8r8g8b8;
@@ -571,6 +631,11 @@ XftFontClose(Display *d, XftFont *f)
 		free(f->glyphs[i]);
 	}
 	free(f->glyphs);
+	for (i = 0; i < (unsigned int)f->nfit; i++) {
+		if (f->fit[i].g.img)
+			pixman_image_unref(f->fit[i].g.img);
+	}
+	free(f->fit);
 	FT_Done_Face(f->face);
 	FcPatternDestroy(f->pattern);
 	free(f);

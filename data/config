@@ -19,6 +19,9 @@
 #cell-height = 1
 # bold text in one of the eight basic colours takes the bright one
 #bold-is-bright = true
+# more than 1 (up to 3) makes the strokes fuller: good for light text on a dark
+# background; kitty looks like about 1.5 (Wayland)
+#text-gamma = 1
 # dim text is mixed with its background, not made darker
 #faint-blend = false
 # "->", "==" and the like as the font joins them

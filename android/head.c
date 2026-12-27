@@ -68,6 +68,10 @@ typedef struct {
 	char color;
 } WGlyph;
 
+/* marks on the number of a glyph: it is to be no wider than one cell, or two */
+#define FIT_ONE (1u << 30)
+#define FIT_TWO (1u << 29)
+
 typedef struct {
 	FT_Face face;
 	FcPattern *pattern;
@@ -75,6 +79,8 @@ typedef struct {
 	int loadflags, mono, embolden, fixed;
 	double scale; /* of a font that only has bitmaps of other sizes */
 	WGlyph **glyphs; /* by glyph index, made when first drawn */
+	struct WFit { FT_UInt idx; WGlyph g; } *fit; /* those made to fit */
+	int nfit;
 	unsigned int nglyphs;
 } XftFont;
 
