@@ -1253,10 +1253,6 @@ wdot(void)
 static void
 wbelow(int h)
 {
-	static struct wl_surface *s;
-	static struct wl_subsurface *sub;
-	static struct wp_viewport *port;
-	static struct wl_buffer *buf;
 	static uint32_t color;
 	static int on, y, w, len;
 	int from = 0, to = h, at, n, want = !solid && h < win.h;
@@ -1266,24 +1262,24 @@ wbelow(int h)
 	wunits(&from, &to, &at, &n);
 	if (want && on && color == xw.blank && y == n && w == xw.lw && len == xw.lh - n)
 		return;
-	if (!s)
-		wlayer(&s, &sub, &port);
-	if (want && (!buf || color != xw.blank)) {
-		if (buf)
-			wl_buffer_destroy(buf);
-		buf = wdotbuf(color = xw.blank);
+	if (!below.s)
+		wlayer(&below.s, &below.sub, &below.port);
+	if (want && (!below.buf || color != xw.blank)) {
+		if (below.buf)
+			wl_buffer_destroy(below.buf);
+		below.buf = wdotbuf(color = xw.blank);
 	}
 	on = want && xw.lh > n;
 	if (on) {
 		y = n;
 		w = xw.lw;
 		len = xw.lh - n;
-		wl_subsurface_set_position(sub, 0, y);
-		wp_viewport_set_destination(port, w, len);
+		wl_subsurface_set_position(below.sub, 0, y);
+		wp_viewport_set_destination(below.port, w, len);
 	}
-	wl_surface_attach(s, on ? buf : NULL, 0, 0);
-	wl_surface_damage_buffer(s, 0, 0, 1, 1);
-	wl_surface_commit(s);
+	wl_surface_attach(below.s, on ? below.buf : NULL, 0, 0);
+	wl_surface_damage_buffer(below.s, 0, 0, 1, 1);
+	wl_surface_commit(below.s);
 }
 
 /* The desktop is asked to blur what is behind the window, or no more to: once,
@@ -1306,12 +1302,167 @@ wblur(void)
 	wl_region_destroy(all);
 }
 
+/*
+ * The picture behind the text (background-image) is a layer under the window,
+ * which is then seen through as much as background-tint leaves of it. The
+ * compositor scales it to the window: nothing of it is drawn here, whatever
+ * the text does, and a new size of the window is only told.
+ */
+static void
+wallrelease(void *data, struct wl_buffer *buf)
+{
+	if (buf == wall.buf)
+		wall.busy = 0;
+	else /* another took its place meanwhile */
+		wl_buffer_destroy(buf);
+}
+
+static const struct wl_buffer_listener walllistener = { .release = wallrelease };
+
+/* A PNG file as a buffer, NULL if it is none. */
+static struct wl_buffer *
+wallload(const char *path, struct timespec *mtime)
+{
+	struct wl_shm_pool *pool;
+	struct wl_buffer *b = NULL;
+	struct stat st;
+	png_image png;
+	FILE *f = NULL;
+	uchar *p = MAP_FAILED;
+	size_t size = 0, i;
+	int fd, mem = -1;
+
+	memset(&png, 0, sizeof(png));
+	png.version = PNG_IMAGE_VERSION;
+	/* (O_NONBLOCK: a pipe of that name is not waited for) */
+	if ((fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)) < 0)
+		return NULL;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || !(f = fdopen(fd, "r"))) {
+		close(fd);
+		return NULL;
+	}
+	if (!png_image_begin_read_from_stdio(&png, f) ||
+	    png.width > 8192 || png.height > 8192)
+		goto done;
+	png.format = PNG_FORMAT_BGRA; /* the bytes of XRGB, little-endian */
+	size = (size_t)png.width * png.height * 4;
+	if ((mem = memfd_create("underterm-wall", MFD_CLOEXEC)) < 0 ||
+	    ftruncate(mem, size) < 0 ||
+	    (p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0)) == MAP_FAILED ||
+	    !png_image_finish_read(&png, NULL, p, 0, NULL))
+		goto done;
+	/* what is clear in it is black */
+	for (i = 0; i < size; i += 4) {
+		if (p[i+3] == 255)
+			continue;
+		p[i] = p[i] * p[i+3] / 255;
+		p[i+1] = p[i+1] * p[i+3] / 255;
+		p[i+2] = p[i+2] * p[i+3] / 255;
+	}
+	pool = wl_shm_create_pool(xw.shm, mem, size);
+	b = wl_shm_pool_create_buffer(pool, 0, png.width, png.height,
+			png.width * 4, WL_SHM_FORMAT_XRGB8888);
+	wl_shm_pool_destroy(pool);
+	wl_buffer_add_listener(b, &walllistener, NULL);
+	*mtime = st.st_mtim;
+done:
+	png_image_free(&png);
+	if (p != MAP_FAILED)
+		munmap(p, size);
+	if (mem >= 0)
+		close(mem);
+	fclose(f);
+	return b;
+}
+
+/*
+ * The window has another size: seen with its next frame. The buffer is attached
+ * anew though it is the same one: Hyprland (0.57) takes a new destination only
+ * along with a buffer, and would leave the picture at the size it had.
+ */
+static void
+wallsize(void)
+{
+	if (!wallon || xw.lw < 1 || xw.lh < 1)
+		return;
+	wp_viewport_set_destination(wall.port, xw.lw, xw.lh);
+	wl_surface_attach(wall.s, wall.buf, 0, 0);
+	wl_surface_damage_buffer(wall.s, 0, 0, INT32_MAX, INT32_MAX);
+	wall.busy = 1;
+	wl_surface_commit(wall.s);
+}
+
+/* The picture that is asked for is put there, or taken away. */
+static void
+wallpaper(void)
+{
+	const char *want = wall.asked ? wall.asked : bgimage, *home = getenv("HOME");
+	char path[PATH_MAX];
+	struct wl_buffer *b;
+	struct timespec t;
+	struct stat st;
+
+	if (!strcmp(want, "none") || !xw.subcompositor || !xw.viewporter)
+		path[0] = '\0';
+	else if (!strncmp(want, "~/", 2) && home)
+		snprintf(path, sizeof(path), "%s%s", home, want + 1);
+	else
+		snprintf(path, sizeof(path), "%s", want);
+	if (path[0] && wallon && !strcmp(path, wall.shown) && !stat(path, &st) &&
+	    !memcmp(&st.st_mtim, &wall.mtime, sizeof(t)))
+		return;
+	b = path[0] ? wallload(path, &t) : NULL;
+	if (path[0] && !b) {
+		badline("background-image", 0, "%.90s is not a PNG that can be shown", path);
+		tellbadlines(2);
+		if (wall.asked) { /* what there was stays */
+			free(wall.asked);
+			wall.asked = wallon && wall.byasked ? xstrdup(wall.shown) : NULL;
+			if (wallon)
+				return;
+			wallpaper();
+			return;
+		}
+	}
+	if (!b && !wallon)
+		return;
+	if (!wall.s) {
+		wlayer(&wall.s, &wall.sub, &wall.port);
+		wl_subsurface_place_below(wall.sub, xw.surface);
+	}
+	if (wall.buf && !wall.busy)
+		wl_buffer_destroy(wall.buf);
+	wall.buf = b;
+	wall.busy = 0;
+	free(wall.shown);
+	wall.shown = b ? xstrdup(path) : NULL;
+	wall.byasked = b && wall.asked;
+	if ((wallon = b != NULL)) {
+		wall.mtime = t;
+		wallsize();
+	} else {
+		wl_surface_attach(wall.s, NULL, 0, 0);
+		wl_surface_commit(wall.s);
+	}
+}
+
+/* A program asks for another picture; "" for that of the settings again. It is
+ * put there once what the program wrote is read (run). */
+void
+xsetbackground(const char *path)
+{
+	free(wall.asked);
+	wall.asked = path && *path ? xstrdup(path) : NULL;
+	wall.change = 1;
+}
+
 /* The settings say how much is seen through the window: before its buffers
  * are made. */
 static void
 wopacity(void)
 {
-	solid = bgopacity < 1 ? 0 : 0xff000000;
+	wallpaper();
+	solid = (wallon ? bgtint : bgopacity) < 1 ? 0 : 0xff000000;
 	grwl_seethrough(!solid);
 	wblur();
 }
@@ -1603,6 +1754,7 @@ xresize(int col, int row)
 		xw.lh = (win.h * 120 + xw.scale - 1) / xw.scale;
 	if (xw.viewport)
 		wp_viewport_set_destination(xw.viewport, xw.lw, xw.lh);
+	wallsize();
 	wgeometry();
 
 	/* resize to new width */
@@ -3092,6 +3244,13 @@ run(void)
 		if (userwatch >= 0 && FD_ISSET(userwatch, &rfd)) {
 			wluserfiles();
 			maxfd = MAX(maxfd, userwatch);
+		}
+		if (wall.change) {
+			wall.change = 0;
+			wopacity();
+			wlsize(0, 0, 1); /* buffers of the other kind */
+			redraw();
+			xw.need = 1;
 		}
 
 		xev = xw.need;

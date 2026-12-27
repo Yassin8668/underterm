@@ -187,6 +187,8 @@ hotwindow(uchar *isfree)
 			xsel.primary ? strlen(xsel.primary) : 0, NULL, 0);
 	hotput("clipboard", xsel.clipboard, 1,
 			xsel.clipboard ? strlen(xsel.clipboard) : 0, NULL, 0);
+	hotput("wallpaper", wall.asked, 1,
+			wall.asked ? strlen(wall.asked) : 0, NULL, 0);
 
 	/* the layers over the window first, then what is shown in them */
 	hotgive(old, &n, tb.barport, HOT_PORT);
@@ -204,8 +206,16 @@ hotwindow(uchar *isfree)
 		hotgive(old, &n, xw.topsub, HOT_SUB);
 		hotgive(old, &n, xw.topsurface, HOT_SURFACE);
 	}
+	hotgive(old, &n, below.port, HOT_PORT);
+	hotgive(old, &n, below.sub, HOT_SUB);
+	hotgive(old, &n, below.s, HOT_SURFACE);
+	hotgive(old, &n, wall.port, HOT_PORT);
+	hotgive(old, &n, wall.sub, HOT_SUB);
+	hotgive(old, &n, wall.s, HOT_SURFACE);
 	if (xw.lay)
 		hotgive(old, &n, xw.lay->buf, HOT_BUFFER);
+	hotgive(old, &n, below.buf, HOT_BUFFER);
+	hotgive(old, &n, wall.buf, HOT_BUFFER);
 	hotgive(old, &n, xw.dot, HOT_BUFFER);
 	hotgive(old, &n, xw.gave, HOT_BUFFER);
 	for (b = xw.bufs; b < xw.bufs + LEN(xw.bufs); b++) {
@@ -534,6 +544,7 @@ hotload(void)
 	tb.title = hotstring("title");
 	xsel.primary = hotstring("primary");
 	xsel.clipboard = hotstring("clipboard");
+	wall.asked = hotstring("wallpaper");
 	ownshape = hotwin.ownshape;
 	xw.configured = 1;
 }

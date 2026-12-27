@@ -81,6 +81,12 @@
 #background-opacity = 1
 # what is seen through it is blurred, by desktops that can (ext-background-effect)
 #background-blur = false
+# a picture (PNG, as ~/Pictures/terminal.png) behind the text, stretched over
+# the window; none for no picture
+# (Wayland). It takes the place of background-opacity
+#background-image = none
+# how much of the picture the background colour covers: 0 nothing, 1 all of it
+#background-tint = 0.8
 
 # ---- scrollback, mouse and clipboard ----
 
@@ -102,6 +108,9 @@
 # the scroll bar at the right edge, there while the view is scrolled back and
 # under the pointer: drag it, or click it and use the arrow keys
 #scroll-bar = true
+# what is selected is copied at once; false: only with the key for it (the
+# middle button pastes it either way)
+#copy-on-select = true
 # "Copied 12 characters" in the corner
 #copy-notice = true
 # programs may put text in the clipboard (OSC 52), also from another machine

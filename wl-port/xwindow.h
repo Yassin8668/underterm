@@ -174,3 +174,25 @@ typedef struct {
 	uchar *same;            /* rows drawn, but as they were (wlwake) */
 	int dmgany;
 } XWindow;
+
+/* The layer of the blank colour below the band (wbelow). */
+static struct {
+	struct wl_surface *s;
+	struct wl_subsurface *sub;
+	struct wp_viewport *port;
+	struct wl_buffer *buf;
+} below;
+
+/* The layer under the window with the picture behind the text (wallpaper). */
+static struct {
+	struct wl_surface *s;
+	struct wl_subsurface *sub;
+	struct wp_viewport *port;
+	struct wl_buffer *buf; /* kept: it is attached again for each size */
+	int busy;              /* the compositor reads it */
+	char *asked;           /* by a program (OSC 1337); NULL: the setting */
+	char *shown;           /* the file it is from */
+	int byasked;           /* ... which a program asked for */
+	struct timespec mtime;
+	int change;            /* another was asked for */
+} wall;

@@ -181,6 +181,7 @@ static int ligatures = 1;
 static float textgamma = 1;
 /* a short notice in the corner when text was copied */
 static int copynotice = 1;
+static int copyonselect = 1; /* what is selected is in the clipboard at once */
 #ifdef __ANDROID__
 static int scrollbar = 0; /* (a finger moves the text itself) */
 #else
@@ -192,6 +193,10 @@ static int titlebar = 1;
  * behind it is blurred (Wayland only) */
 static float bgopacity = 1;
 static int bgblur = 0;
+/* a picture (PNG) behind all of the text, as large as the window, and how much
+ * of it the background covers, 0 to 1 (Wayland only) */
+static char *bgimage = "none";
+static float bgtint = 0.8;
 /* the cursor blinks, half of it so many ms long, until it has not moved for so
  * many seconds (0: always) */
 static int cursorblink = 0;

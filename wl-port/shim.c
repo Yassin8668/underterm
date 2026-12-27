@@ -13,11 +13,12 @@ static void wsync(int, int);
  * byte is always full: `solid` is what is set in every pixel.
  */
 static uint32_t solid = 0xff000000;
+static int wallon; /* there is a picture behind the window (wallpaper) */
 
 static uint32_t
 wglass(uint32_t c)
 {
-	uint32_t a = bgopacity * 255 + 0.5f;
+	uint32_t a = (wallon ? bgtint : bgopacity) * 255 + 0.5f;
 
 	if (solid)
 		return c | 0xff000000;
