@@ -29,6 +29,8 @@ gr_for_each_image_cell(int (*callback)(void *, Glyph *), void *data)
 		if (cells[i].mode & ATTR_IMAGE)
 			callback(data, &cells[i]);
 }
+static uint32_t celled; /* an image that has cells */
+int gr_has_image_cells(uint32_t id) { return id == celled; }
 static int shown; /* placement 1/1 is on the screen */
 void
 gr_for_each_shown_image(void (*callback)(uint32_t, uint32_t))
@@ -242,6 +244,76 @@ main(void)
 		gr_rest(1000, 0);
 		is("one that could not come back stays", pl[1]->first_pixmap &&
 		   pl[1]->image->first_frame.imlib_object);
+	}
+
+	/* put exactly over: gone if its program cannot name it */
+	gr_delete_all_images();
+	{
+		uint32_t first, second;
+
+		say("Ga=T,f=24,s=1,v=1;AAAA");
+		first = last_image_id;
+		BAD("it cannot be put again", "Ga=p,p=3");
+		say("Ga=T,f=24,s=1,v=1;AAAA");
+		second = last_image_id;
+		celled = first;
+		gr_image_covered(first);
+		is("one with a cell left stays", gr_find_image(first) != NULL);
+		celled = 0;
+		gr_image_covered(first);
+		is("one without goes", !gr_find_image(first) && gr_find_image(second));
+		OK("one with an id", "Ga=T,i=8,f=24,s=1,v=1;AAAA");
+		say("Ga=T,I=5,f=24,s=1,v=1;AAAA");
+		first = last_image_id;
+		say("Ga=T,f=24,s=1,v=1;AAAA");
+		gr_image_covered(8);
+		gr_image_covered(first);
+		is("those with an id or a number stay", gr_find_image(8) && gr_find_image(first));
+	}
+
+	/* a video whose frames have no id, shown side by side: the old ones go */
+	gr_delete_all_images();
+	is("no shared memory is left", images_shm_size == 0);
+	{
+		unsigned most = graphics_max_total_ram_size;
+		int i, all = 1;
+
+		OK("a picture that is not shared", "Gi=9,f=24,s=1,v=1,a=t;AAAA");
+		graphics_max_total_ram_size = 10 * 512 * 512 * 3;
+		snprintf(name, sizeof(name), "model-graphics-%d", (int)getpid());
+		for (i = 0; i < 200; i++) {
+			say("Ga=T,t=s,f=24,s=512,v=512,q=2;%s",
+			    file("/dev/shm", name, 512 * 512 * 3));
+			all &= gr_find_image(last_image_id) != NULL;
+		}
+		is("the newest frame is always there", all);
+		is("no more frames than fit", kh_size(images) == 1 + 10);
+		is("and they are counted", images_shm_size == 10 * 512 * 512 * 3);
+		is("the other picture stays", gr_find_image(9) != NULL);
+		/* one frame larger than all may be */
+		graphics_max_total_ram_size = 4096;
+		say("Ga=T,t=s,f=24,s=512,v=512,i=10;%s",
+		    file("/dev/shm", name, 512 * 512 * 3));
+		is("a large one is shown, alone", gr_find_image(10) &&
+		   images_shm_size == 512 * 512 * 3);
+		/* what is on the screen goes last, however old */
+		gr_delete_all_images();
+		graphics_max_total_ram_size = 10 * 512 * 512 * 3;
+		say("Ga=T,t=s,f=24,s=512,v=512,i=1,p=1,c=1,r=1,q=2;%s",
+		    file("/dev/shm", name, 512 * 512 * 3));
+		shown = 1;
+		for (i = 0; i < 30; i++) {
+			kh_foreach_value(images, img, { img->atime -= 5000; });
+			say("Ga=T,t=s,f=24,s=512,v=512,q=2;%s",
+			    file("/dev/shm", name, 512 * 512 * 3));
+			if (!gr_find_image(1))
+				break;
+		}
+		is("a picture on the screen stays", i == 30);
+		shown = 0;
+		graphics_max_total_ram_size = most;
+		gr_delete_all_images();
+		is("nothing is counted in the end", images_shm_size == 0);
 	}
 
 	/* the folder for the files: made with the first picture, gone in the end */

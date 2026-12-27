@@ -229,6 +229,28 @@ static void copying(void) {
 	fresh("");
 }
 
+static void pictures(void) {
+	fresh("");
+	coveredimage = 0;
+	tcreateimgplaceholder(5, 1, 10, 3, 1, NULL);
+	expect("a picture is on the screen", gr_has_image_cells(5) && !coveredimage);
+	put("\033[2;3Htext\033[1;1H");
+	tcreateimgplaceholder(6, 1, 10, 3, 1, NULL);
+	expect("one over it is told, text in it or not", coveredimage == 5 && !gr_has_image_cells(5) && gr_has_image_cells(6));
+	coveredimage = 0;
+	put("\033[1;5H");
+	tcreateimgplaceholder(7, 1, 10, 3, 1, NULL);
+	expect("one beside it is not", !coveredimage && gr_has_image_cells(6));
+	put("\033[1;5H");
+	tcreateimgplaceholder(8, 1, 4, 1, 1, NULL);
+	expect("under a smaller one the rest is found", coveredimage == 7 && gr_has_image_cells(7));
+	put("\033[?1049h");
+	expect("so it is on the other screen", gr_has_image_cells(7));
+	put("\033[?1049l");
+	fresh("");
+	expect("and then no more", !gr_has_image_cells(7));
+}
+
 int main(void) {
 	pid_t kid; int st;
 	/* (in a child: a shell makes this process the leader of its group, which cannot have a terminal of its own) */
@@ -246,6 +268,7 @@ int main(void) {
 	twrite("\033(\0", 3, 0); /* no charset: read out of bounds once */
 	pasting();
 	copying();
+	pictures();
 	if (!fails) puts("model-parse: sequences are understood, left out and answered as they should be");
 	return fails != 0;
 }

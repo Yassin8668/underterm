@@ -3839,6 +3839,8 @@ tclearregion(int x1, int y1, int x2, int y2)
 void tcreateimgplaceholder(uint32_t image_id, uint32_t placement_id, int cols,
 			   int rows, char do_not_move_cursor,
 			   Glyph *text_underneath) {
+	uint32_t covered = 0; /* the image that was at the same place */
+
 	for (int row = 0; row < rows; ++row) {
 		int y = term.c.y;
 		term.dirty[y] |= 1;
@@ -3869,6 +3871,11 @@ void tcreateimgplaceholder(uint32_t image_id, uint32_t placement_id, int cols,
 				}
 				text_underneath[cols * row + col] = *to_save;
 			}
+			if (!covered && gp->mode & ATTR_IMAGE &&
+			    tgetisclassicplaceholder(gp) &&
+			    tgetimgrow(gp) == row + 1 && tgetimgcol(gp) == col + 1 &&
+			    tgetimgid(gp) != image_id)
+				covered = tgetimgid(gp);
 			gp->mode = ATTR_IMAGE;
 			gp->u = 0;
 			tsetimgrow(gp, row + 1);
@@ -3899,6 +3906,21 @@ void tcreateimgplaceholder(uint32_t image_id, uint32_t placement_id, int cols,
 		else
 			tmoveto(term.c.x + cols, term.c.y);
 	}
+	if (covered)
+		gr_image_covered(covered);
+}
+
+int gr_has_image_cells(uint32_t image_id) {
+	for (int y = 0; y < term.row; y++) {
+		Line rows[] = { term.line[y], term.alt[y], term.under[y],
+		                term.altunder[y] };
+		for (int i = 0; i < LEN(rows); i++)
+			for (int x = 0; x < term.col; x++)
+				if (rows[i][x].mode & ATTR_IMAGE &&
+				    tgetimgid(&rows[i][x]) == image_id)
+					return 1;
+	}
+	return 0;
 }
 
 void gr_for_each_image_cell(int (*callback)(void *data, Glyph *gp),
