@@ -1180,6 +1180,26 @@ wlaycommit(void)
 		lbufexpire(1e300);
 }
 
+/*
+ * Whether the surface is seen through is said with its opaque region and not
+ * with the format of its buffers: niri keeps the texture of a surface for the
+ * next buffer of that size, and with it whether it has an alpha byte. A window
+ * that became see-through while it was open was black there.
+ */
+static void
+wopaque(struct wl_surface *s)
+{
+	struct wl_region *all = NULL;
+
+	if (solid) {
+		all = wl_compositor_create_region(xw.compositor);
+		wl_region_add(all, 0, 0, 1 << 20, 1 << 20);
+	}
+	wl_surface_set_opaque_region(s, all);
+	if (all)
+		wl_region_destroy(all);
+}
+
 /* What the compositor is to be given of it: its first h pixel rows. */
 static void
 wbufrows(WBuf *b, int h)
@@ -1191,30 +1211,32 @@ wbufrows(WBuf *b, int h)
 	if (b->buf)
 		wl_buffer_destroy(b->buf);
 	pool = wl_shm_create_pool(xw.shm, b->fd, b->size);
+	/* (with an alpha byte also when it is always full, see wopaque) */
 	b->buf = wl_shm_pool_create_buffer(pool, 0, win.w, h, win.w * 4,
-			solid ? WL_SHM_FORMAT_XRGB8888 : WL_SHM_FORMAT_ARGB8888);
+			WL_SHM_FORMAT_ARGB8888);
 	b->bufh = h;
 	wl_shm_pool_destroy(pool);
 	wl_buffer_add_listener(b->buf, &wbuflistener, NULL);
 }
 
-/* A buffer of one pixel. */
+/* A buffer of one colour. (Two pixels: versions before 1.6.0 had one without an
+ * alpha byte, which niri would go on with after --update, see wopaque.) */
 static struct wl_buffer *
 wdotbuf(uint32_t color)
 {
 	struct wl_shm_pool *pool;
 	struct wl_buffer *b;
+	uint32_t two[2] = { color, color };
 	int fd;
 
 	if ((fd = memfd_create("underterm-dot", MFD_CLOEXEC)) < 0)
 		return NULL;
-	if (write(fd, &color, 4) != 4) {
+	if (write(fd, two, sizeof(two)) != sizeof(two)) {
 		close(fd);
 		return NULL;
 	}
-	pool = wl_shm_create_pool(xw.shm, fd, 4);
-	b = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4, color >> 24 == 0xff ?
-			WL_SHM_FORMAT_XRGB8888 : WL_SHM_FORMAT_ARGB8888);
+	pool = wl_shm_create_pool(xw.shm, fd, sizeof(two));
+	b = wl_shm_pool_create_buffer(pool, 0, 2, 1, 8, WL_SHM_FORMAT_ARGB8888);
 	wl_shm_pool_destroy(pool);
 	close(fd);
 	return b;
@@ -1239,7 +1261,7 @@ wdot(void)
 		xw.dotcolor = color;
 	}
 	wl_surface_attach(xw.surface, xw.dot, 0, 0);
-	wl_surface_damage_buffer(xw.surface, 0, 0, 1, 1);
+	wl_surface_damage_buffer(xw.surface, 0, 0, 2, 1);
 	xw.doton = 1;
 	return 1;
 }
@@ -1278,7 +1300,7 @@ wbelow(int h)
 		wp_viewport_set_destination(below.port, w, len);
 	}
 	wl_surface_attach(below.s, on ? below.buf : NULL, 0, 0);
-	wl_surface_damage_buffer(below.s, 0, 0, 1, 1);
+	wl_surface_damage_buffer(below.s, 0, 0, 2, 1);
 	wl_surface_commit(below.s);
 }
 
@@ -1471,6 +1493,9 @@ wopacity(void)
 	wallpaper();
 	solid = (wallon ? bgtint : bgopacity) < 1 ? 0 : 0xff000000;
 	grwl_seethrough(!solid);
+	wopaque(xw.surface);
+	if (xw.topsurface)
+		wopaque(xw.topsurface);
 	wblur();
 }
 
@@ -1480,8 +1505,10 @@ wtop(struct wl_buffer *buf, int h)
 {
 	int from = 0, to = h, at, len;
 
-	if (!xw.topsurface)
+	if (!xw.topsurface) {
 		wlayer(&xw.topsurface, &xw.topsub, &xw.topport);
+		wopaque(xw.topsurface);
+	}
 	wunits(&from, &to, &at, &len);
 	wp_viewport_set_destination(xw.topport, xw.lw, h >= win.h ? xw.lh : len);
 	wl_surface_attach(xw.topsurface, buf, 0, 0);
