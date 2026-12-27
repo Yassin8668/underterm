@@ -3526,7 +3526,6 @@ static struct {
 	float cx[4], cy[4];     /* its corners, clockwise from the top left */
 	short *x1, *x2;         /* its columns in each row, as drawn (x1 <= x2) */
 	int rows;
-	int color;
 } caret = { .x = -1 };
 
 /* A program that asked for a steady cursor has one. */

@@ -93,7 +93,7 @@ install:
 	install -D -m 644 data/config $(DESTDIR)$(PREFIX)/share/underterm/config
 	install -D -m 644 data/underterm.desktop $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop
 	install -D -m 644 data/underterm.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/underterm.svg
-	tic -sx underterm.info
+	tic -sx $${TERMINFO:+-o "$$TERMINFO"} underterm.info
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/underterm $(DESTDIR)$(PREFIX)/bin/underterm-x11
