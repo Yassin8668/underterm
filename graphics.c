@@ -4075,6 +4075,25 @@ static const char *sanitized_filename(const char *str) {
 	return buf;
 }
 
+/// Appends a formatted string to the response buffer, truncating it at the
+/// end of the buffer instead of writing past it: snprintf returns the length
+/// the string would have had, which may exceed the space left.
+static void gr_addresponse(char **buf, size_t *maxlen, const char *format,
+                           ...) {
+	va_list args;
+	va_start(args, format);
+	int written = vsnprintf(*buf, *maxlen, format, args);
+	va_end(args);
+	if (written < 0 || (size_t)written >= *maxlen) {
+		// The string did not fit, stay at the terminator.
+		*buf += *maxlen - 1;
+		*maxlen = 1;
+	} else {
+		*buf += written;
+		*maxlen -= written;
+	}
+}
+
 /// Creates a response to the current command in `graphics_command_result`.
 static void gr_createresponse(uint32_t image_id, uint32_t image_number,
 			      uint32_t placement_id, const char *msg) {
@@ -4089,29 +4108,15 @@ static void gr_createresponse(uint32_t image_id, uint32_t image_number,
 	}
 	char *buf = graphics_command_result.response;
 	size_t maxlen = MAX_GRAPHICS_RESPONSE_LEN;
-	size_t written;
-	written = snprintf(buf, maxlen, "\033_G");
-	buf += written;
-	maxlen -= written;
-	if (image_id) {
-		written = snprintf(buf, maxlen, "i=%u,", image_id);
-		buf += written;
-		maxlen -= written;
-	}
-	if (image_number) {
-		written = snprintf(buf, maxlen, "I=%u,", image_number);
-		buf += written;
-		maxlen -= written;
-	}
-	if (placement_id) {
-		written = snprintf(buf, maxlen, "p=%u,", placement_id);
-		buf += written;
-		maxlen -= written;
-	}
+	gr_addresponse(&buf, &maxlen, "\033_G");
+	if (image_id)
+		gr_addresponse(&buf, &maxlen, "i=%u,", image_id);
+	if (image_number)
+		gr_addresponse(&buf, &maxlen, "I=%u,", image_number);
+	if (placement_id)
+		gr_addresponse(&buf, &maxlen, "p=%u,", placement_id);
 	buf[-1] = ';';
-	written = snprintf(buf, maxlen, "%s\033\\", msg);
-	buf += written;
-	maxlen -= written;
+	gr_addresponse(&buf, &maxlen, "%s\033\\", msg);
 	buf[-2] = '\033';
 	buf[-1] = '\\';
 }
@@ -4807,7 +4812,6 @@ static ImageFrame *gr_handle_transmit_command(GraphicsCommand *cmd) {
 			frame->uploading_failure = ERROR_CANNOT_OPEN_SHM;
 			complain("shm_open failed for %s\n",
 				sanitized_filename(original_filename));
-			shm_unlink(original_filename);
 			free(original_filename);
 			return frame;
 		}
