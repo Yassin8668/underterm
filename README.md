@@ -98,8 +98,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.6.2-linux-x86_64.tar.xz
-underterm-1.6.2-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.6.3-linux-x86_64.tar.xz
+underterm-1.6.3-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -109,8 +109,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.6.2/underterm-1.6.2-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.6.2-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.6.3/underterm-1.6.3-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.6.3-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
