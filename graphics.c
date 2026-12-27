@@ -299,6 +299,8 @@ typedef struct Image {
 	/// non-zero, it may be used to identify the image instead of the
 	/// image_id, and it also should be mentioned in responses.
 	uint32_t image_number;
+	/// It came with neither id nor number: its program cannot name it.
+	char anonymous;
 	/// The last time when the image was displayed or otherwise touched.
 	Milliseconds atime;
 	/// The total duration of the animation in milliseconds.
@@ -457,6 +459,8 @@ static unsigned total_placement_count = 0;
 static int64_t images_disk_size = 0;
 /// The total size of all images and placements loaded into ram.
 static int64_t images_ram_size = 0;
+/// The size of the frames kept as their sender's shared memory.
+static int64_t images_shm_size = 0;
 /// The id of the last loaded image.
 static uint32_t last_image_id = 0;
 /// Current cell width and heigh in pixels.
@@ -1539,6 +1543,45 @@ static void gr_check_limits() {
 	kv_destroy(objects_sorted);
 }
 
+static void gr_touch_shown(uint32_t image_id, uint32_t placement_id) {
+	ImagePlacement *placement =
+		gr_find_image_and_placement(image_id, placement_id);
+	if (placement)
+		gr_touch_placement(placement);
+}
+
+void gr_image_covered(uint32_t image_id) {
+	Image *img = gr_find_image(image_id);
+	if (img && img->anonymous && !gr_has_image_cells(image_id))
+		gr_delete_image(img);
+}
+
+/// The size of the picture in a kept shared memory frame.
+static int64_t gr_frame_shm_size(ImageFrame *frame) {
+	return frame->shm_map ? (int64_t)frame->data_pix_width *
+					frame->data_pix_height *
+					(frame->format == 24 ? 3 : 4)
+			      : 0;
+}
+
+/// Deletes the images longest unused while the frames kept as shared memory
+/// are more than images may take in RAM: full shared memory ends the program
+/// that writes there with SIGBUS. Those on the screen go last, `newest` stays.
+/// Not for while drawing: it deletes whole images.
+static void gr_limit_shared_frames(Image *newest) {
+	if (images_shm_size <= apply_tolerance(graphics_max_total_ram_size))
+		return;
+	gr_for_each_shown_image(gr_touch_shown);
+	ImageVec images_sorted = gr_get_images_sorted_by_atime();
+	for (int i = 0; i < kv_size(images_sorted) &&
+			images_shm_size > graphics_max_total_ram_size; i++) {
+		Image *img = kv_A(images_sorted, i);
+		if (img != newest && gr_frame_shm_size(&img->first_frame))
+			gr_delete_image(img);
+	}
+	kv_destroy(images_sorted);
+}
+
 /// Unloads all images by user request.
 void gr_unload_images_to_reduce_ram() {
 	Image *img = NULL;
@@ -1558,13 +1601,6 @@ void gr_unload_images_to_reduce_ram() {
 static int gr_frame_is_reloadable(ImageFrame *frame) {
 	return !frame->open_file && (frame->disk_size || frame->shm_pixels) &&
 	       frame->status >= STATUS_UPLOADING_SUCCESS;
-}
-
-static void gr_touch_shown(uint32_t image_id, uint32_t placement_id) {
-	ImagePlacement *placement =
-		gr_find_image_and_placement(image_id, placement_id);
-	if (placement)
-		gr_touch_placement(placement);
 }
 
 void gr_rest(int unseen_ms, long keep) {
@@ -2221,6 +2257,7 @@ static int gr_keep_shared_frame(ImageFrame *frame, unsigned char *map,
 	frame->shm_map = map;
 	frame->shm_map_size = map_size;
 	frame->shm_pixels = pixels;
+	images_shm_size += gr_frame_shm_size(frame);
 	frame->status = STATUS_RAM_LOADING_SUCCESS;
 	GR_LOG("Kept image %u frame %d as shared memory (%d x %d)\n",
 	       img->image_id, frame->index, w, h);
@@ -2385,6 +2422,7 @@ static XRenderPictFormat *gr_rgba_format(Display *disp) {
 static void gr_release_shared_frame(ImageFrame *frame) {
 	if (!frame->shm_map)
 		return;
+	images_shm_size -= gr_frame_shm_size(frame);
 	if (gr_shm_unmap(frame->shm_map, frame->shm_map_size) != 0)
 		complain("munmap failed: %s\n", strerror(errno));
 	frame->shm_map = NULL;
@@ -4494,6 +4532,7 @@ static ImageFrame *gr_new_image_or_frame_from_command(GraphicsCommand *cmd) {
 		// we'll use random id instead of the one specified in the
 		// command.
 		uint32_t image_id = cmd->action == 'q' ? 0 : cmd->image_id;
+		char anonymous = !cmd->image_id && !cmd->image_number;
 		img = gr_new_image(image_id);
 		if (!img)
 			return NULL;
@@ -4503,6 +4542,7 @@ static ImageFrame *gr_new_image_or_frame_from_command(GraphicsCommand *cmd) {
 			cmd->image_id = img->image_id;
 		// Set the image number.
 		img->image_number = cmd->image_number;
+		img->anonymous = anonymous;
 	}
 
 	ImageFrame *frame = gr_append_new_frame(img);
@@ -4799,6 +4839,7 @@ static ImageFrame *gr_handle_transmit_command(GraphicsCommand *cmd) {
 				gr_delete_image(frame->image);
 				return NULL;
 			}
+			gr_limit_shared_frames(frame->image);
 			gr_check_limits();
 			return frame;
 		}
@@ -4857,6 +4898,7 @@ static ImageFrame *gr_handle_transmit_command(GraphicsCommand *cmd) {
 				gr_delete_image(frame->image);
 				return NULL;
 			}
+			gr_limit_shared_frames(frame->image);
 			gr_check_limits();
 			return frame;
 		}
@@ -5624,6 +5666,7 @@ static const HotField gr_hot[] = {
 };
 static const HotField gr_hot_image[] = {
 	HF(Image, image_id), HF(Image, query_id), HF(Image, image_number),
+	HF(Image, anonymous),
 	HF(Image, atime), HF(Image, total_duration), HF(Image, total_disk_size),
 	HF(Image, global_command_index), HF(Image, current_frame),
 	HF(Image, animation_state), HF(Image, current_frame_time),
@@ -5743,6 +5786,7 @@ static void gr_load_shared(ImageFrame *frame) {
 	frame->shm_map = map;
 	frame->shm_map_size = size;
 	frame->shm_pixels = frame->shm_map + at;
+	images_shm_size += gr_frame_shm_size(frame);
 }
 
 /// After gr_init: the images of the program before this one.

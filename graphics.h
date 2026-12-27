@@ -106,6 +106,16 @@ void gr_remove_cache_dir(void);
 void gr_for_each_image_cell(int (*callback)(void *data, Glyph *gp),
 			    void *data);
 
+/// Whether a cell of the main or the alternate screen shows the image; the
+/// scrollback is not looked at. Implemented in `term.c`.
+int gr_has_image_cells(uint32_t image_id);
+
+/// To be called when a new picture was put exactly over the image. One its
+/// program gave neither id nor number, with no cell left, can never be shown
+/// again, and is deleted: a video whose frames have no id (mpv) would leave
+/// every one of them here.
+void gr_image_covered(uint32_t image_id);
+
 /// Marks all the rows containing the image with `image_id` as dirty.
 void gr_schedule_image_redraw_by_id(uint32_t image_id);
 
