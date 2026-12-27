@@ -329,6 +329,7 @@ readkitty(const char *path, int depth)
 		else
 			snprintf(sub, sizeof(sub), "%.*s/%s", (int)(slash - path), path, line);
 		if (!strcmp(key, "globinclude")) {
+#if !defined(__ANDROID__) || __ANDROID_API__ >= 28 /* (no glob before) */
 			glob_t g;
 			size_t i;
 
@@ -337,6 +338,7 @@ readkitty(const char *path, int depth)
 					readkitty(g.gl_pathv[i], depth + 1);
 			}
 			globfree(&g);
+#endif
 			continue;
 		}
 		readkitty(sub, depth + 1);
