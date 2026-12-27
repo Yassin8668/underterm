@@ -32,3 +32,5 @@ Glyph *gr_get_glyph_underneath_image(uint32_t a, uint32_t b, int c, int d) { ret
 int xtoasted(void) { return 0; }
 int xoverlaid(void) { return 0; }
 int xlayer(uint32_t a, uint32_t b, int c, int d, int e, int f, int g) { return 0; }
+void xdrawtrail(int a, int b) {}
+int xtrailcells(int a, int *b, int *c) { return 0; }

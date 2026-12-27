@@ -712,6 +712,7 @@ ut_service(int ready)
 		redraw();
 	else
 		draw();
+	carettick(&timeout);
 	settled();
 
 	if (graphics_next_redraw_delay != INT_MAX && xw.shown)

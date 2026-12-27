@@ -3102,6 +3102,7 @@ run(void)
 			redraw();
 		else
 			draw();
+		carettick(&timeout);
 		tbshow();
 		settled();
 		quiet = packing = 0;

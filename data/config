@@ -27,6 +27,18 @@
 #cursor-shape = block
 # of the underline and the bar, in pixels
 #cursor-thickness = 2
+# it blinks: on and off for so many ms each, until it has stood still for so
+# many seconds (0: it never stops)
+#cursor-blink = false
+#cursor-blink-time = 500
+#cursor-blink-stop = 15
+# a trail behind a cursor that jumps, if it stood for so many ms before (0:
+# none; 1 is a good value). Its front and its end take so many seconds to come,
+# and a jump of no more than so many cells has none
+#cursor-trail = 0
+#cursor-trail-fast = 0.1
+#cursor-trail-slow = 0.4
+#cursor-trail-distance = 2
 
 # ---- window ----
 

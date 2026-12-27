@@ -6834,6 +6834,7 @@ void
 draw(void)
 {
 	int cx = term.c.x, ocx = term.ocx, ocy = term.ocy, i, n, gone, moved;
+	int x1, x2, trail = 0;
 	Line l;
 
 	if (!xstartdraw())
@@ -6874,10 +6875,21 @@ draw(void)
 		gone = !term.shownok[term.ocy] || term.shownext[term.ocy] == 1;
 	}
 	moved = pend.n != 0;
+	/* what the cursor's trail was drawn over (it moves with the rows) */
+	for (i = 0; i < term.row; i++) {
+		if (!xtrailcells(i, &x1, &x2))
+			continue;
+		trail = 1;
+		for (; x1 <= MIN(x2, term.col - 1); x1++)
+			term.shown[i][x1].u = ~(Rune)0;
+		term.dirty[i] |= 1;
+	}
 	if (pend.n) {
 		tshownmove(pend.top, pend.bot, pend.n);
 		xscroll(pend.top, pend.bot, pend.n);
 		pend.n = 0;
+		if (trail)
+			tdirtrows(0, term.row - 1);
 	}
 	pend.over = 0;
 	/* what the scroll bar was drawn over, if there is no room beside it */
@@ -6900,12 +6912,14 @@ draw(void)
 		if (i < term.row)
 			tsoftdirt(0, term.row-1);
 		drawregion(0, 0, term.col, term.row);
+		xdrawtrail(-1, -1);
 		xdrawtoast();
 		xdrawbar(drawnrows.y1, drawnrows.y2, moved);
 		xfinishdraw();
 		return;
 	}
 	drawregion(0, 0, term.col, term.row);
+	xdrawtrail(cx, term.c.y);
 	xdrawcursor(cx, term.c.y, term.line[term.c.y][cx],
 			gone ? -1 : term.ocx, term.ocy,
 			term.line[term.ocy][term.ocx]);

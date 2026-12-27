@@ -189,6 +189,8 @@ static int kittykey(KeySym, KeySym, KeySym, uint, const char *, int, int);
 static int xlinkclick(int, int);
 static int xlinkhover(int, int, int);
 static int toasttick(const struct timespec *, double *);
+static void carettick(double *);
+static int ownshape; /* the shape is the program's, not that of the settings */
 static int barkey(KeySym, uint);
 static void dragscrolltick(double *);
 static void xdrawglyphfontspecs(const XftGlyphFontSpec *, Glyph, int, int, int);
@@ -229,6 +231,16 @@ static int titlebar = 1;
  * behind it is blurred (Wayland only) */
 static float bgopacity = 1;
 static int bgblur = 0;
+/* the cursor blinks, half of it so many ms long, until it has not moved for so
+ * many seconds (0: always) */
+static int cursorblink = 0;
+static uint cursorblinktime = 500;
+static uint cursorblinkstop = 15;
+/* a trail behind a cursor that jumps after it stood for so many ms (0: none),
+ * from so many cells on; the ends of it take so many seconds to come */
+static uint cursortrail = 0;
+static float trailfast = 0.1f, trailslow = 0.4f;
+static uint traildist = 2;
 /* what opens a link that is Ctrl+clicked (the address is its argument) */
 static char *linkopen = "xdg-open";
 /* rows a notch of the wheel moves the view by; 0: as config.h has it */
@@ -3465,6 +3477,241 @@ xdrawglyph(Glyph g, int x, int y)
 	}
 }
 
+/* ---- a cursor that blinks, and the trail of one that jumps ---- */
+
+static struct {
+	int x, y, focus;        /* the cell it was drawn in last */
+	struct timespec since;  /* it has been there from then on */
+	int off;                /* not seen at the moment */
+	int on, known;          /* the trail moves; cx to cy are set */
+	struct timespec at;     /* when it moved last */
+	float cx[4], cy[4];     /* its corners, clockwise from the top left */
+	short *x1, *x2;         /* its columns in each row, as drawn (x1 <= x2) */
+	int rows;
+	int color;
+} caret = { .x = -1 };
+
+/* A program that asked for a steady cursor has one. */
+static int
+caretblinks(void)
+{
+	return cursorblink && cursorblinktime && IS_SET(MODE_FOCUSED) &&
+	       !IS_SET(MODE_HIDE) && (!ownshape || win.cursor % 2 || win.cursor == 0);
+}
+
+/* The cells of the cursor's shape, in pixels. */
+static void
+caretbox(int cx, int cy, float *x, float *y, float *w, float *h)
+{
+	int thick = cursorthickness;
+
+	*x = win.hborderpx + cx * win.cw;
+	*y = win.vborderpx + cy * win.ch;
+	*w = win.cw;
+	*h = win.ch;
+	if (win.cursor == 3 || win.cursor == 4) {
+		*h = MIN(thick, win.ch);
+		*y += win.ch - *h;
+	} else if (win.cursor == 5 || win.cursor == 6) {
+		*w = MIN(thick, win.cw);
+	}
+}
+
+/* The columns of row y that the trail was drawn over: they are to be drawn
+ * again. 0 when there are none. */
+int
+xtrailcells(int y, int *x1, int *x2)
+{
+	if (y >= caret.rows || caret.x1[y] > caret.x2[y])
+		return 0;
+	*x1 = caret.x1[y];
+	*x2 = caret.x2[y];
+	caret.x1[y] = 1;
+	caret.x2[y] = 0;
+	return 1;
+}
+
+/*
+ * Each corner goes to its place in the cursor, the ones in front faster than
+ * those behind: what is between them is the trail. 1 while it is on its way.
+ */
+static int
+trailstep(int cx, int cy, double ms)
+{
+	float x, y, w, h, tx[4], ty[4], d[4], lo = 0, hi = 0, len, sec, part;
+	int i, going = 0;
+
+	caretbox(cx, cy, &x, &y, &w, &h);
+	tx[0] = tx[3] = x, tx[1] = tx[2] = x + w;
+	ty[0] = ty[1] = y, ty[2] = ty[3] = y + h;
+	for (i = 0; i < 4 && caret.on; i++) {
+		x = tx[i] - caret.cx[i];
+		y = ty[i] - caret.cy[i];
+		going |= fabsf(x) > 0.5f || fabsf(y) > 0.5f;
+		/* how far this corner is in front, seen the way it goes */
+		len = hypotf(x, y);
+		d[i] = len > 0 ? (x * (i == 1 || i == 2 ? w : -w) +
+		                  y * (i >= 2 ? h : -h)) / len : 0;
+		lo = i ? MIN(lo, d[i]) : d[i];
+		hi = i ? MAX(hi, d[i]) : d[i];
+	}
+	if (!going) {
+		memcpy(caret.cx, tx, sizeof(tx));
+		memcpy(caret.cy, ty, sizeof(ty));
+		return 0;
+	}
+	for (i = 0; i < 4; i++) {
+		part = hi > lo ? (d[i] - lo) / (hi - lo) : 1;
+		sec = trailslow + (trailfast - trailslow) * part;
+		/* all but a thousandth of the way in that time */
+		part = sec > 0 ? 1 - exp2f(-10 * ms / 1000 / sec) : 1;
+		caret.cx[i] += (tx[i] - caret.cx[i]) * part;
+		caret.cy[i] += (ty[i] - caret.cy[i]) * part;
+	}
+	return 1;
+}
+
+/* The part of the pixel row y between the outermost sides of it there. */
+static int
+trailspan(int y, int *x1, int *x2)
+{
+	float at = y + 0.5f, x, lo = 1e9f, hi = -1e9f;
+	int i, j;
+
+	for (i = 0; i < 4; i++) {
+		j = (i + 1) % 4;
+		if ((caret.cy[i] <= at) == (caret.cy[j] <= at))
+			continue;
+		x = caret.cx[i] + (caret.cx[j] - caret.cx[i]) *
+		    (at - caret.cy[i]) / (caret.cy[j] - caret.cy[i]);
+		lo = MIN(lo, x);
+		hi = MAX(hi, x);
+	}
+	*x1 = MAX((int)(lo + 0.5f), win.hborderpx);
+	*x2 = MIN((int)(hi + 0.5f), win.hborderpx + win.tw);
+	return hi >= lo && *x1 < *x2;
+}
+
+/* Over the text and under the cursor, which is to be at cx, cy (cx < 0: there
+ * is none in the view). */
+void
+xdrawtrail(int cx, int cy)
+{
+	struct timespec now;
+	Color *c = &dc.col[IS_SET(MODE_REVERSE) ? defaultrcs : defaultcs];
+	int moved = cx != caret.x || cy != caret.y, focus = IS_SET(MODE_FOCUSED) != 0;
+	int i, y, y1, x1, x2, px1 = 0, px2 = 0, py = 0, top, bot, rows = win.th / win.ch;
+	double ms;
+
+	if (cx < 0 || (!cursorblink && !cursortrail)) {
+		caret.on = caret.known = caret.off = 0;
+		caret.x = -1;
+		return;
+	}
+	if (IS_SET(MODE_HIDE)) { /* (often only while a program draws) */
+		caret.on = 0;
+		return;
+	}
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	ms = TIMEDIFF(now, caret.since);
+	if (moved || focus != caret.focus)
+		caret.since = now;
+	caret.focus = focus;
+	if (caretblinks() && !moved) {
+		ms = TIMEDIFF(now, caret.since);
+		caret.off = (!cursorblinkstop || ms < cursorblinkstop * 1000.) &&
+		            (long)(ms / cursorblinktime) % 2;
+	} else {
+		caret.off = 0;
+	}
+
+	if (!cursortrail || !focus) {
+		caret.on = caret.known = 0;
+	} else {
+		if (moved && caret.known && !caret.on && ms >= cursortrail &&
+		    abs(cx - caret.x) + abs(cy - caret.y) > (int)traildist) {
+			caret.on = 1;
+			msafter(&caret.at, &now, 0);
+			ms = 8; /* (it is seen to go at once) */
+		} else {
+			ms = MIN(TIMEDIFF(now, caret.at), 50);
+		}
+		caret.at = now;
+		caret.on = trailstep(cx, cy, ms);
+		caret.known = 1;
+	}
+	caret.x = cx;
+	caret.y = cy;
+	if (!caret.on)
+		return;
+
+	if (caret.rows != rows) {
+		caret.x1 = xrealloc(caret.x1, rows * sizeof(short));
+		caret.x2 = xrealloc(caret.x2, rows * sizeof(short));
+		caret.rows = rows;
+		for (i = 0; i < rows; i++)
+			caret.x1[i] = 1, caret.x2[i] = 0;
+	}
+	top = win.vborderpx + win.th;
+	bot = win.vborderpx;
+	for (i = 0; i < 4; i++) {
+		top = MIN(top, (int)caret.cy[i]);
+		bot = MAX(bot, (int)caret.cy[i] + 1);
+	}
+	LIMIT(top, win.vborderpx, win.vborderpx + win.th);
+	LIMIT(bot, win.vborderpx, win.vborderpx + win.th);
+	for (y = y1 = top; y <= bot; y++) {
+		if (y == bot || !trailspan(y, &x1, &x2))
+			x1 = x2 = 0;
+		if (y > y1 && x1 == px1 && x2 == px2)
+			continue;
+		if (px1 < px2) { /* rows of one length in one go */
+			xstale(px1, py, px2, y);
+			XftDrawRect(xw.draw, c, px1, py, px2 - px1, y - py);
+		}
+		px1 = x1, px2 = x2, py = y;
+	}
+	for (y = top; y < bot; y++) {
+		if (!trailspan(y, &x1, &x2))
+			continue;
+		i = (y - win.vborderpx) / win.ch;
+		x1 = (x1 - win.hborderpx) / win.cw;
+		x2 = (x2 - 1 - win.hborderpx) / win.cw;
+		if (caret.x1[i] > caret.x2[i])
+			caret.x1[i] = x1, caret.x2[i] = x2;
+		caret.x1[i] = MIN(caret.x1[i], x1);
+		caret.x2[i] = MAX(caret.x2[i], x2);
+	}
+}
+
+/* When it is to be drawn next: *timeout is no later. */
+static void
+carettick(double *timeout)
+{
+	struct timespec now;
+	double ms, left = -1;
+
+	if (caret.x < 0 || !IS_SET(MODE_VISIBLE))
+		return;
+	if (caret.on) {
+#ifdef WAYLAND
+		/* with the next frame of the screen */
+		if (xw.framecb) {
+			xw.wantdraw = 1;
+			return;
+		}
+#endif
+		left = 8;
+	} else if (caretblinks()) {
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		ms = TIMEDIFF(now, caret.since);
+		if (!cursorblinkstop || ms < cursorblinkstop * 1000. || caret.off)
+			left = cursorblinktime - fmod(ms, cursorblinktime) + 0.5;
+	}
+	if (left >= 0)
+		*timeout = *timeout < 0 ? left : MIN(*timeout, left);
+}
+
 void
 xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 {
@@ -3477,7 +3724,7 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 		xdrawglyph(og, ox, oy);
 	}
 
-	if (IS_SET(MODE_HIDE))
+	if (IS_SET(MODE_HIDE) || caret.off)
 		return;
 
 	// If it's an image, just draw a ballot box for simplicity.
@@ -4040,8 +4287,6 @@ xmodeset(unsigned int flags)
 	return (win.mode & flags) != 0;
 }
 
-static int ownshape; /* the shape is the program's, not that of the settings */
-
 int
 xsetcursor(int cursor)
 {
@@ -4509,6 +4754,7 @@ run(void)
 			redraw();
 		else
 			draw();
+		carettick(&timeout);
 		XFlush(xw.dpy);
 		settled();
 		quiet = packing = 0;
