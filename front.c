@@ -2763,7 +2763,7 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 	/* remove the old cursor (ox < 0: it is not there any more) */
 	if (ox >= 0) {
 		if (selected(ox, oy))
-			og.mode ^= ATTR_REVERSE;
+			xselected(&og);
 		xdrawglyph(og, ox, oy);
 	}
 
@@ -2981,6 +2981,30 @@ void xfinishimagedraw() {
 
 
 
+/* A selected cell's looks: the theme's selection colours, else reversed. */
+static void
+xselected(Glyph *g)
+{
+	uint32_t fg;
+
+	if (!selbg && !selfg) {
+		g->mode ^= ATTR_REVERSE;
+		return;
+	}
+	/* a reversed cell shows its colours swapped: what the theme leaves
+	 * out stays as seen */
+	if (g->mode & ATTR_REVERSE) {
+		fg = g->fg;
+		g->fg = g->bg;
+		g->bg = fg;
+		g->mode &= ~ATTR_REVERSE;
+	}
+	if (selbg)
+		g->bg = selbg;
+	if (selfg)
+		g->fg = selfg;
+}
+
 /* Draw the runs of cells of one row, and the images in their cells. */
 static void
 xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
@@ -2997,7 +3021,7 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 		    (x == x1 || (line[x-1].mode & ATTR_WIDE)))
 			continue;
 		if (selected(x, y1))
-			new.mode ^= ATTR_REVERSE;
+			xselected(&new);
 		if (i > 0 && ATTRCMP(base, new) &&
 		    !(isicon(line[x-1].u) && goeson(&base, &new))) {
 			xdrawglyphfontspecs(specs, base, i, ox, y1);

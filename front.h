@@ -151,6 +151,7 @@ static void dragscrolltick(double *);
 static void xdrawglyphfontspecs(const XftGlyphFontSpec *, Glyph, int, int, int);
 static void xdrawglyph(Glyph, int, int);
 static void xdrawimages(Glyph, Line, int x1, int y1, int x2);
+static void xselected(Glyph *);
 /*
  * Braille drawn by st itself, not from a font: on in the Wayland build, off
  * under X (where the look is left as it was) unless asked for.

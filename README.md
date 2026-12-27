@@ -188,7 +188,7 @@ mouse = back paste
 | Settings | |
 |---|---|
 | Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
-| Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `palette` |
+| Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground`, `palette` |
 | Cursor | `cursor-shape`, `cursor-thickness`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-stop`, `cursor-trail`, `cursor-trail-fast`, `cursor-trail-slow`, `cursor-trail-distance` |
 | Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur` |
 | Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-notice`, `clipboard-write`, `link-open` |
@@ -203,6 +203,7 @@ palette = 0=#1d1f21
 background = #16131a
 foreground = #f2ecff
 cursor-color = #f2ecff
+selection-background = #424753
 ```
 
 `$UNDERTERM_CONFIG` and `$UNDERTERM_COLORS` name other files. Both programs read them; `braille-dot` and `text-gamma` apply to the Wayland one.

@@ -860,8 +860,14 @@ hexcolor(const char *v)
 
 /* The colours in other files than the one for them: 0 kitty's, which that one
  * goes before, 1 the config, which goes before it. */
-static char *filecol[2][260];
-static char *usercol[260]; /* all together */
+/* past the 260 colours of config.h: those of selected cells */
+#define SELBG 260
+#define SELFG 261
+static char *filecol[2][262];
+static char *usercol[262]; /* all together */
+/* what selected cells are drawn in, as a cell has it (TRUECOLOR); 0: none,
+ * and they are reversed */
+static uint32_t selbg, selfg;
 static int anyfilecol;
 
 static void
@@ -874,6 +880,25 @@ setcolor(char **to, const char *v, const char *path, int line)
 	free(*to);
 	*to = xmalloc(strlen(v) + 2);
 	sprintf(*to, "%s%s", *v == '#' ? "" : "#", v);
+}
+
+/* A colour hexcolor() took, as a cell has it, or 0 for none. */
+static uint32_t
+cellcolor(const char *v)
+{
+	uint32_t c = TRUECOLOR(0, 0, 0);
+	size_t n, i;
+
+	if (!v)
+		return 0;
+	v += *v == '#';
+	n = strlen(v) / 3;
+	for (i = 0; i < 3; i++, v += n) {
+		char part[3] = { v[0], v[n > 1] };
+
+		c |= strtoul(part, NULL, 16) << (16 - 8 * i);
+	}
+	return c;
 }
 
 /* A line about a colour, put into its place of col: 0 if it is about something
@@ -901,7 +926,11 @@ colorline(char **col, const char *key, char *val, const char *path, int line)
 		  : !strcmp(key, "foreground") ? (int)defaultfg
 		  : !strcmp(key, "cursor-color") || !strcmp(key, "cursor") ? (int)defaultcs
 		  : !strcmp(key, "cursor-text") ||
-		    !strcmp(key, "cursor_text_color") ? (int)defaultrcs : -1;
+		    !strcmp(key, "cursor_text_color") ? (int)defaultrcs
+		  : !strcmp(key, "selection-background") ||
+		    !strcmp(key, "selection_background") ? SELBG
+		  : !strcmp(key, "selection-foreground") ||
+		    !strcmp(key, "selection_foreground") ? SELFG : -1;
 		if (i < 0)
 			return 0;
 	}
@@ -976,8 +1005,9 @@ loaduserconfig(void)
  * Colours from a file, over those of config.h: $UNDERTERM_COLORS, or
  * ~/.config/underterm/colors. Lines as in a Ghostty theme: "palette = N=#rrggbb",
  * "background = #rrggbb", "foreground", "cursor-color", "cursor-text", or as in
- * one of kitty's: "color0 #rrggbb". A theme has others too, which are not looked
- * at. Those in the config count over them.
+ * one of kitty's: "color0 #rrggbb"; also "selection-background" and
+ * "selection-foreground". A theme has others too, which are not looked at.
+ * Those in the config count over them.
  */
 static void
 loadusercolors(void)
@@ -1006,6 +1036,8 @@ loadusercolors(void)
 			usercol[i] = xstrdup(filecol[1][i]);
 		}
 	}
+	selbg = cellcolor(usercol[SELBG]);
+	selfg = cellcolor(usercol[SELFG]);
 	tellbadlines(1);
 }
 
