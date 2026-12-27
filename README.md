@@ -109,7 +109,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and 
 A package is with each release:
 
 ```sh
-sudo pacman -U https://github.com/tarilka0gg/underterm/releases/download/v1.4.0/underterm-1.4.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.4.0/underterm-1.4.0-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.4.0-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
