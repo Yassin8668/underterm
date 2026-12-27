@@ -167,7 +167,8 @@ Home and End.
 .TP
 .B Drag, double click, triple click
 Select what the pointer passes, a word, a line, and copy it. Held past the first
-or the last row, the view scrolls on.
+or the last row, the view scrolls on; a program with a screen of its own is asked
+to scroll, and what goes by is selected too.
 .TP
 .B Ctrl-Shift-Up, Ctrl-Shift-Down
 Go to the shell prompt before or after (the shell has to mark them, OSC 133).
@@ -208,9 +209,14 @@ leaves the key to the program. The last line for a key counts.
 The same for a mouse button: middle, right, back, forward, wheel-up or
 wheel-down, with keys held as before a key.
 .TP
+.BI "kitty-config = " "true | FILE"
+Reads kitty's settings too, ~/.config/kitty/kitty.conf or the file named, and
+takes what has a counterpart here. The lines after this one count over it.
+.TP
 .I ~/.config/underterm/colors
 Colours, in the syntax of a Ghostty theme: palette = N=#rrggbb, background,
-foreground, cursor-color, cursor-text.
+foreground, cursor-color, cursor-text; or of a kitty theme. The same lines may be
+in the file above, where they count over these.
 .SH ENVIRONMENT
 .TP
 .BR UNDERTERM_CONFIG ", " UNDERTERM_COLORS

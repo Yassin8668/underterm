@@ -17,12 +17,15 @@ What it does:
 - **Kitty graphics protocol**, with frames taken from shared memory. A picture made for the window is drawn at its own size, pixel for pixel; larger or smaller ones are scaled as they are drawn. Pictures can sit under the text, which is how `yt` shows video. On Wayland with an Intel GPU a playing video goes to the compositor as it is, without a copy (`UNDERTERM_DIRECT=0` turns that off).
 - **Scrollback** of 100,000 lines (set at build time) that scrolls line by line and re-wraps when the window changes size: the last 1,500 or so at once, the older ones when nothing else is to do or you scroll there, so dragging an edge does not wait for them.
 - **A scroll bar** at the right edge, there while the view is scrolled back and under the pointer (under X11 only the first). Drag it, or click it and use the arrow keys.
-- **Selecting past the edge**: hold the drag above the first row or below the last and the view scrolls on. A double click takes the word, a triple click the line, also in a program that uses the mouse itself. What is selected is copied.
+- **Selecting past the edge**: hold the drag above the first row or below the last and the view scrolls on. That goes for programs with a screen of their own too (pagers, editors, chats, coding agents): underterm asks them to scroll, follows what they show and copies all of it, not only what is on the screen. The wheel does the same while the button is held. A double click takes the word, a triple click the line, also in a program that uses the mouse itself. What is selected is copied.
 - **Synchronized output**, so full-screen programs redraw without tearing.
 - **Search in the scrollback** (Ctrl+Shift+F): type, and the view goes to what is found as you type; Enter goes on to older text, Shift+Enter to newer, Escape ends it. Upper and lower case are one unless you type an upper case letter.
 - **Pictures from the clipboard**: Ctrl+V with a picture copied reaches the program inside, so one that takes pictures (`chat`, for one) can fetch it.
 - **Prompt marks** (OSC 133): Ctrl+Shift+Up and Ctrl+Shift+Down jump to the prompt before and after.
 - **Ligatures**: `->`, `=>`, `!=` and the like as the font joins them (HarfBuzz); only runs with such pairs are shaped, so plain text costs nothing more.
+- **Icons of patched fonts** (Nerd Fonts) are whole: one wider than its cell goes on into a blank after it, whatever the colours are, and without room it is made to fit (on Wayland).
+- **A cursor that blinks**, if you want, and **a trail** behind one that jumps: see [the cursor](#the-cursor).
+- **Your kitty.conf**: `kitty-config = true` takes the fonts, colours, cursor and keys from it, see [from kitty](#from-kitty).
 - **Kitty keyboard protocol**, for programs that ask for it (Neovim, Helix, fish, kakoune): Ctrl+I apart from Tab, key releases, all modifiers.
 - **Nothing left behind by a program that was killed** or a connection that broke: the mouse, focus and keyboard reports it had asked for stop instead of being typed into the shell (`35;24;7M…`), and with prompt marks its screen is left too. With them it also works behind `ssh`, `script` and the like, where the terminal cannot see which program runs.
 - **Clickable links**: Ctrl+click opens an address written in the text or a link a program marked (OSC 8, as `ls --hyperlink` prints); on Wayland, holding Ctrl over one underlines it.
@@ -95,11 +98,37 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.3.6-linux-x86_64.tar.xz
-underterm-1.3.6-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.4.0-linux-x86_64.tar.xz
+underterm-1.4.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
+
+### Arch Linux
+
+A package is with each release:
+
+```sh
+sudo pacman -U https://github.com/tarilka0gg/underterm/releases/download/v1.4.0/underterm-1.4.0-1-x86_64.pkg.tar.zst
+```
+
+or build it yourself:
+
+```sh
+git clone https://github.com/tarilka0gg/underterm
+cd underterm/packaging/arch && makepkg -si
+```
+
+It is not in the AUR.
+
+### NixOS and Nix
+
+```sh
+nix run github:tarilka0gg/underterm              # to try it
+nix profile install github:tarilka0gg/underterm
+```
+
+In a flake it is `inputs.underterm.url = "github:tarilka0gg/underterm"` and `inputs.underterm.packages.${system}.default`.
 
 ## Build
 
@@ -157,14 +186,16 @@ mouse = back paste
 
 | Settings | |
 |---|---|
-| Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
-| Cursor | `cursor-shape`, `cursor-thickness` |
+| Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
+| Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `palette` |
+| Cursor | `cursor-shape`, `cursor-thickness`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-stop`, `cursor-trail`, `cursor-trail-fast`, `cursor-trail-slow`, `cursor-trail-distance` |
 | Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur` |
 | Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-notice`, `clipboard-write`, `link-open` |
 | Drawing | `min-latency`, `max-latency`, `picture-memory`, `picture-files` |
 | Of windows opened from then on | `shell`, `term`, `columns`, `rows` |
+| Another file | `kitty-config` |
 
-`colors`, in the syntax of a Ghostty theme (it may be a link to one):
+`colors`, in the syntax of a Ghostty theme or a kitty one (it may be a link to one). The same lines may be in `config`, where they count over these:
 
 ```
 palette = 0=#1d1f21
@@ -173,7 +204,29 @@ foreground = #f2ecff
 cursor-color = #f2ecff
 ```
 
-`$UNDERTERM_CONFIG` and `$UNDERTERM_COLORS` name other files. Both programs read them; `braille-dot` applies to the Wayland one.
+`$UNDERTERM_CONFIG` and `$UNDERTERM_COLORS` name other files. Both programs read them; `braille-dot` and `text-gamma` apply to the Wayland one.
+
+### The cursor
+
+```
+cursor-blink = true
+cursor-trail = 1
+```
+
+It stops blinking once it has stood still for 15 seconds (`cursor-blink-stop`). The trail follows a cursor that jumps further than `cursor-trail-distance` cells after it stood for `cursor-trail` milliseconds. Neither wakes anything up while the cursor is at rest.
+
+### From kitty
+
+`kitty-config = true` in `config` reads `~/.config/kitty/kitty.conf` (or give the path of another), with the files it includes, and follows it when it changes. Lines after it in `config` count over it. What is taken:
+
+- `font_family`, `font_size`, `disable_ligatures`, `modify_font` for the size of the cell in %
+- all colours but those of selections, marks and tabs
+- `cursor_shape`, its thickness, `cursor_blink_interval`, `cursor_stop_blinking_after`, `cursor_trail` with its decay and threshold
+- `scrollback_lines`, `wheel_scroll_multiplier`, `click_interval`, `open_url_with`, `shell` (a whole path)
+- `background_opacity`, `background_blur`, `window_padding_width`, `placement_strategy`, `hide_window_decorations`, `initial_window_width` and `_height` in cells
+- `map` for copying, pasting, scrolling, the prompts, the size of the font, `send_text` and `kitty_mod`
+
+The rest is passed over: tabs, layouts, kittens. kitty's strokes look fuller on a dark background; `text-gamma = 1.5` comes close.
 
 The Wayland program keeps which fonts it was given in `~/.cache/underterm/fonts`, so that a window does not have to read the whole configuration of fontconfig to open. The file is made anew when that, a directory of fonts or the language changes, and can be deleted at any time.
 
@@ -186,7 +239,7 @@ The Wayland program keeps which fonts it was given in `~/.cache/underterm/fonts`
 | Ctrl+Shift+C / V | copy / paste |
 | Shift+PageUp / PageDown, wheel | scroll back |
 | Scroll bar at the right edge | drag it, or click it and use Up, Down, PageUp, PageDown, Home and End |
-| Double / triple click, drag | selects a word / a line / what the pointer passes, and copies it; held past the first or last row, the view scrolls on |
+| Double / triple click, drag | selects a word / a line / what the pointer passes, and copies it; held past the first or last row, the view scrolls on, or the program in it does |
 | Ctrl+Shift+Up / Down | to the prompt before / after |
 | Ctrl+Shift+F | searches the scrollback: Enter or Up older, Shift+Enter or Down newer, Ctrl+C copies what was found, Escape ends |
 | Ctrl+- / Ctrl+= / Ctrl+0 | smaller / larger / default font |
@@ -220,9 +273,10 @@ Tabs and splits (use the window manager).
 - `term.c`: the terminal itself: escape sequences, screen, scrollback. Shared by both programs.
 - `x.c`: the X11 window and drawing.
 - `wl-port/`: the Wayland window and drawing. `wl-port/mkwl.py` makes `wl.c` at build time from `x.c`, taking out what talks to X and putting these parts in, so shared drawing logic lives in one place.
-- `settings.h`: the settings, keys and colours of the user's files. A part of `x.c`.
+- `settings.h`: the settings, keys and colours of the user's files, `kittyconf.h` what is read from kitty's. Parts of `x.c`.
 - `graphics.c`: the kitty graphics protocol; `wl-port/grwl.h` is its drawing on Wayland.
 - `android/`: the same for Android: `android/mkandroid.py` makes `gen/android.c` from `x.c` with the Wayland drawing and `android/code.c`; `android/host.c` runs any number of terminals in one process and draws them into Android surfaces.
+- `packaging/`: the package for Arch Linux; `flake.nix` is the one for Nix.
 - `tests/`: the terminal core run without a window against random streams, and the picture routines against reference results.
 
 ## Where it comes from
