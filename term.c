@@ -1338,6 +1338,7 @@ int
 ttynew(const char *line, char *cmd, const char *out, char **args)
 {
 	int m, s;
+	struct termios tio;
 
 	if (out) {
 		term.mode |= MODE_PRINT;
@@ -1362,6 +1363,14 @@ ttynew(const char *line, char *cmd, const char *out, char **args)
 	/* seems to work fine on linux, openbsd and freebsd */
 	if (openpty(&m, &s, NULL, NULL, NULL) < 0)
 		die("openpty failed: %s\n", strerror(errno));
+#ifdef IUTF8
+	/* text is UTF-8: in a line that the kernel edits (cat, read) a
+	 * backspace takes away a whole character, not the last byte of it */
+	if (tcgetattr(s, &tio) == 0) {
+		tio.c_iflag |= IUTF8;
+		tcsetattr(s, TCSANOW, &tio);
+	}
+#endif
 
 	switch (pid = fork()) {
 	case -1:

@@ -42,6 +42,7 @@ build model-draw
 build model-emoji
 build model-parse
 build pump-check -pthread
+build tty-check -pthread
 build settle
 sed -n '/^\/\* types used in config.h/,/^#include "config.h"/p' x.c | grep -v '^#include\|^static.*(const Arg \*);\|^void search' >"$out/settings-types.h"
 { sed -n '/^static int boldbright/,/^static int wheellines/p' x.c; sed -n '/^match(/,/^}/p' x.c | sed '1i static int'; } >"$out/settings-vars.h"
@@ -77,6 +78,7 @@ run model-history "$out/model-history" 600
 run model-draw "$out/model-draw" 1000
 run model-emoji "$out/model-emoji"
 run model-parse "$out/model-parse"
+run tty-check "$out/tty-check"
 run settle "$out/settle"
 run model-find "$out/model-find"
 run model-follow env ASAN_OPTIONS=detect_leaks=0:handle_abort=1:detect_stack_use_after_return=0 "$out/model-follow"
