@@ -23,8 +23,8 @@ run() { # name, what to run
 	(limit "$@") >"$out/$name.log" 2>&1 &
 	jobs="$jobs $!:$name"
 }
-limit() { # one that stands still is named, not waited for
-	timeout 100 "$@" || { r=$?; [ $r != 124 ] || echo "$1: stands still"; return $r; }
+limit() { # one that stands still says where, if it was built to
+	timeout -s ABRT -k 5 60 "$@" || { r=$?; [ $r != 124 ] || echo "stands still: $*"; return $r; }
 }
 finish() {
 	bad=
@@ -78,7 +78,7 @@ run model-emoji "$out/model-emoji"
 run model-parse "$out/model-parse"
 run settle "$out/settle"
 run model-find "$out/model-find"
-run model-follow env ASAN_OPTIONS=detect_leaks=0 "$out/model-follow"
+run model-follow env ASAN_OPTIONS=detect_leaks=0:handle_abort=1 "$out/model-follow"
 run settings "$out/settings"
 run scaler-check "$out/scaler-check"
 run over-row-check "$out/over-row-check"
