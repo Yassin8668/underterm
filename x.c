@@ -3737,7 +3737,7 @@ carettick(double *timeout)
 	if (caret.x < 0 || !IS_SET(MODE_VISIBLE))
 		return;
 	if (caret.on) {
-#ifdef WAYLAND
+#if defined(WAYLAND) && !defined(__ANDROID__)
 		/* with the next frame of the screen */
 		if (xw.framecb) {
 			xw.wantdraw = 1;
