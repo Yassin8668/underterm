@@ -20,8 +20,11 @@ build() { # name, extra flags and libraries
 }
 run() { # name, what to run
 	name=$1; shift
-	("$@") >"$out/$name.log" 2>&1 &
+	(limit "$@") >"$out/$name.log" 2>&1 &
 	jobs="$jobs $!:$name"
+}
+limit() { # one that stands still is named, not waited for
+	timeout 100 "$@" || { r=$?; [ $r != 124 ] || echo "$1: stands still"; return $r; }
 }
 finish() {
 	bad=
@@ -60,14 +63,15 @@ finish
 
 # random escape-sequence streams: the screen must end the same as it always has
 streams() {
-	"$out/model-stream" 5000 >"$out/streams" || return 1
+	limit "$out/model-stream" 5000 >"$out/streams" || return 1
 	[ "$(wc -l <"$out/streams")" = 5000 ] || { echo "model-stream: ended early"; return 1; }
 	sum=$(md5sum <"$out/streams" | cut -d' ' -f1)
 	want=$(cat tests/model-stream.md5)
 	[ "$sum" = "$want" ] || { echo "model-stream: $sum, expected $want"; return 1; }
 	echo "model-stream: 5000 streams as recorded"
 }
-run model-stream streams
+(streams) >"$out/model-stream.log" 2>&1 &
+jobs="$jobs $!:model-stream"
 run model-history "$out/model-history" 600
 run model-draw "$out/model-draw" 1000
 run model-emoji "$out/model-emoji"

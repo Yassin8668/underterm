@@ -66,7 +66,10 @@ main(int argc, char **argv)
 	for (r = 0; r < 3000; r++) {
 		selinit();
 		rows = 12 + rnd() % 40;
-		tnew(40 + rnd() % 60, rows);
+		if (!r)
+			tnew(40 + rnd() % 60, rows);
+		else /* (the one there is: 3000 of them take gigabytes) */
+			treset(), tresize(40 + rnd() % 60, rows);
 		for (i = 0; i < LINES; i++) {
 			if (rnd() % 5 == 0)
 				text[i][0] = '\0';
@@ -75,7 +78,7 @@ main(int argc, char **argv)
 		}
 		head = rnd() % 3, foot = rnd() % 3 ? 1 : 0, h = rows - head - foot;
 		top = 1500 + rnd() % 500;
-		feed("before\r\n\033[?1049h");
+		feed("\033[?1049lbefore\r\n\033[?1049h");
 		page();
 		y = head + rnd() % h, x = 0;
 		line = top + y - head;
