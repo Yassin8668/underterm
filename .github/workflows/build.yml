@@ -39,6 +39,8 @@ jobs:
         run: |
           timeout 30 xvfb-run -a ./underterm-x11 -e sh -c 'stty size >x11.txt'
           cat x11.txt && test -s x11.txt
+          timeout 30 xvfb-run -a env -u WAYLAND_DISPLAY ./underterm -e sh -c 'readlink /proc/$PPID/exe >from.txt'
+          cat from.txt && grep -q 'underterm-x11$' from.txt
       - name: Open a window (Wayland)
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1

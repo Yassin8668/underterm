@@ -2836,6 +2836,27 @@ wluserfiles(void)
 	xw.need = 1;
 }
 
+/* No Wayland here: where there is X11, underterm-x11 next to this file goes on
+ * in this program's place, with the same arguments. */
+static void
+wx11(void)
+{
+	char path[PATH_MAX];
+	struct stat own, other;
+	ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - sizeof("-x11"));
+
+	if (!getenv("DISPLAY") || n < 1 || n >= (ssize_t)(sizeof(path) - sizeof("-x11")))
+		return;
+	path[n] = '\0';
+	n = strrchr(path, '/') + 1 - path;
+	snprintf(path + n, sizeof(path) - n, "underterm-x11");
+	/* (a link of that name to this very file would go round for ever) */
+	if (stat("/proc/self/exe", &own) || stat(path, &other) ||
+	    (own.st_dev == other.st_dev && own.st_ino == other.st_ino))
+		return;
+	execv(path, hotargv);
+}
+
 void
 xinit(int cols, int rows)
 {
@@ -2849,8 +2870,10 @@ xinit(int cols, int rows)
 
 	if (hoton)
 		hotconnect();
-	else if (!(xw.dpy = wl_display_connect(NULL)))
-		die("can't open display\n");
+	else if (!(xw.dpy = wl_display_connect(NULL))) {
+		wx11();
+		die("no Wayland display (under X11 the program is underterm-x11)\n");
+	}
 	if (hoton)
 		hotload();
 	xw.registry = wl_display_get_registry(xw.dpy);

@@ -10,7 +10,7 @@ It is built for pictures and video *under* the text: programs like [`yt`](https:
 
 underterm is a small terminal written in C. It draws on the CPU straight into the window's buffers: no GPU needed, no toolkit. A window takes 5 to 6 MB when it is opened, about 10 when it is full of text and 6 to 7 once that is quiet, and a program inside it runs after 2 ms (4 to 5 the first time, before underterm has kept which fonts it was given).
 
-Two programs are built from one source: `underterm`, a native Wayland client (no Xwayland), and `underterm-x11`.
+Two programs are built from one source: `underterm`, a native Wayland client (no Xwayland), and `underterm-x11`. Where there is only X11, `underterm` starts the `underterm-x11` next to it.
 
 What it does:
 
