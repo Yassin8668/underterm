@@ -3,6 +3,13 @@
 # file is saved. A line left out means the value given here. If a line cannot be
 # used, the window says which one.
 
+# ---- what another terminal has ----
+
+# the kitty.conf of kitty is used too, with the files it includes: fonts,
+# colours, the cursor, keys, ... (true, or the whole path of the file). The
+# lines after this one count over it
+#kitty-config = false
+
 # ---- text ----
 
 # a fontconfig name, with :size=12 (points) or :pixelsize=15
@@ -20,6 +27,16 @@
 #braille-dot = 0.45
 # blinking text changes after this many ms (0: it does not blink)
 #blink-time = 0
+
+# ---- colours ----
+
+# as in a Ghostty theme, over those of the file "colors"; a palette goes on to
+# palette = 255=#eeeeee
+#background = #000000
+#foreground = #e5e5e5
+#cursor-color = #cccccc
+#cursor-text = #555555
+#palette = 1=#cd0000
 
 # ---- cursor ----
 

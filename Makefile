@@ -16,7 +16,7 @@ WLPARTS = wl-port/mkwl.py wl-port/head.c wl-port/xwindow.c wl-port/shim.c \
 	wl-port/fonts.c wl-port/curl.c wl-port/titlebar.c wl-port/wlcode.c
 X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o
 HDR = arg.h config.h term.h win.h graphics.h khash.h kvec.h
-XHDR = $(HDR) settings.h settle.h
+XHDR = $(HDR) settings.h kittyconf.h settle.h
 
 # both programs; `make wayland` or `make x11` for one
 all: wayland x11

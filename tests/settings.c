@@ -693,6 +693,100 @@ nonsense(void)
 	}
 }
 
+/* a kitty.conf */
+static void
+kittyconf(void)
+{
+	char cmd[1000], p[300], text[400];
+
+	snprintf(cmd, sizeof(cmd), "mkdir -p %s/k/kitty/themes", dir);
+	assert(!system(cmd));
+	snprintf(p, sizeof(p), "%s/k", dir);
+	setenv("XDG_CONFIG_HOME", p, 1);
+	unsetenv("KITTY_CONFIG_DIRECTORY");
+	setenv("UNDERTERM_COLORS", "/nowhere", 1);
+	load("kitty-config = true");
+	OK(strstr(told, "kitty.conf cannot be read"));
+	load("kitty-config = kitty.conf");
+	OK(strstr(told, "is true, false or the whole path"));
+
+	snprintf(p, sizeof(p), "%s/k/kitty/themes/a.conf", dir);
+	put(p, "## name: A\n\nforeground   #111111\nbackground #222\ncolor1 #333333\n"
+	       "color255 #444444\ncolor256 #1\ncursor none\nselection_foreground #000000\n");
+	snprintf(p, sizeof(p), "%s/k/kitty/kitty.conf", dir);
+	put(p, "# vim:fileencoding=utf-8:foldmethod=marker\r\n"
+	       "font_family      Fira Code-X\r\nbold_font auto\nfont_size 12.5\n"
+	       "disable_ligatures always\ncursor_shape beam\ncursor_beam_thickness 3\n"
+	       "cursor_underline_thickness 9\ncursor_blink_interval 0.25 ease-in-out\n"
+	       "cursor_stop_blinking_after 7\ncursor_trail 3\ncursor_trail_decay 0.2 0.5\n"
+	       "cursor_trail_start_threshold 4\nscrollback_lines -1\nwheel_scroll_multiplier 5.0\n"
+	       "include themes/a.conf\ninclude missing.conf\nbackground_opacity 0.8\n"
+	       "background_blur 20\nwindow_padding_width 3 6\nhide_window_decorations yes\n"
+	       "placement_strategy top-left\nopen_url_with firefox\nterm xterm-kitty\n"
+	       "modify_font cell_height 120%\nmodify_font baseline 2\nshell .\n"
+	       "initial_window_width 100c\ninitial_window_height 500\n"
+	       "tab_bar_style powerline\nsymbol_map U+E0A0-U+E0A3\n"
+	       "\\   Some Font\nenabled_layouts tall\n"
+	       "map kitty_mod+c copy_to_clipboard\nkitty_mod ctrl+alt\n"
+	       "map kitty_mod+v paste_from_clipboard\nmap ctrl+t new_tab\n"
+	       "map cmd+page_up scroll_page_up\nmap ctrl+a>c copy_to_clipboard\n"
+	       "map --when-focus-on title:x f1 copy_to_clipboard\n"
+	       "map f5 send_text all \\x1b[15~\nmap ctrl+equal change_font_size all +3\n"
+	       "map ctrl+0 change_font_size all 0\nmap f7 scroll_to_prompt -1\nmap ctrl+l no_op\n");
+	load("padding-x = 9\nkitty-config = true # mine\npadding-y = 1\npalette = 1=#555555\n");
+	OK(!told[0]);
+	loadusercolors();
+	OK(!strcmp(font, "Fira Code\\-X:size=12.5"));
+	OK(!ligatures && cursorshape == 6 && cursorthick0 == 4);
+	OK(cursorblink && cursorblinktime == 250 && cursorblinkstop == 7);
+	OK(cursortrail == 3 && trailfast == 0.2f && trailslow == 0.5f && traildist == 4);
+	OK(histsize == 10000000 && wheellines == 5 && bgopacity == 0.8f && bgblur);
+	OK(padx0 == 8 && pady0 == 1 && !titlebar && !anysize_halign && !anysize_valign);
+	OK(!strcmp(linkopen, "firefox") && chscale == 1.2f && cols == 100 && rows == 24);
+	OK(!strcmp(usercol[defaultfg], "#111111") && !strcmp(usercol[defaultbg], "#222"));
+	OK(!strcmp(usercol[1], "#555555") && !strcmp(usercol[255], "#444444"));
+	OK(!usercol[defaultcs]);
+	OK(!strcmp(press('C', 'c', 'c', ControlMask | ShiftMask), "clipcopy"));
+	OK(!strcmp(press('v', 'v', 'v', ControlMask | Mod1Mask), "clippaste"));
+	OK(!strcmp(press(XK_Prior, XK_Prior, 0, Mod4Mask), "pageup"));
+	OK(!strcmp(press(XK_F1, XK_F1, 0, 0), "-"));
+	OK(!strcmp(press(XK_F5, XK_F5, 0, 0), "ttysend") && !strcmp(with.s, "\033[15~"));
+	OK(!strcmp(press('=', '=', '=', ControlMask), "zoom") && with.f == 4);
+	OK(!strcmp(press('0', '0', '0', ControlMask), "zoomreset"));
+	OK(!strcmp(press(XK_F7, XK_F7, 0, 0), "promptjump") && with.i == 1);
+	OK(!strcmp(press('l', 'l', 'l', ControlMask), "-"));
+
+	/* the file of colours is between the two, in either syntax */
+	snprintf(text, sizeof(text), "%s/k/colors", dir);
+	setenv("UNDERTERM_COLORS", text, 1);
+	put(text, "color1 #666666\ncolor2 #777777\nforeground = #888888\nurl_color #9\n");
+	loadusercolors();
+	OK(!told[0]);
+	OK(!strcmp(usercol[1], "#555555") && !strcmp(usercol[2], "#777777"));
+	OK(!strcmp(usercol[defaultfg], "#888888") && !strcmp(usercol[defaultbg], "#222"));
+
+	/* a part of it changes: the colours are others too */
+	reloaduserfiles(2);
+	while (userfileschanged())
+		;
+	snprintf(p, sizeof(p), "%s/k/kitty/themes/a.conf", dir);
+	put(p, "background #999999\n");
+	OK(userfileschanged() == 2);
+	OK(reloaduserfiles(2) == 3);
+	OK(!strcmp(usercol[defaultbg], "#999999"));
+	/* all of it gone */
+	put(conf, "background = blue\n");
+	told[0] = '\0';
+	OK(reloaduserfiles(2) == 3);
+	OK(strstr(told, "\"blue\" is not a colour"));
+	OK(!usercol[defaultbg] && !strcmp(usercol[1], "#666666"));
+	put(conf, "");
+	OK(reloaduserfiles(2) == 3 && !told[0]);
+	OK(reloaduserfiles(2) == 2);
+	unsetenv("UNDERTERM_COLORS");
+	unsetenv("XDG_CONFIG_HOME");
+}
+
 int
 main(void)
 {
@@ -711,6 +805,7 @@ main(void)
 	setenv("UNDERTERM_CONFIG", conf, 1);
 	setenv("UNDERTERM_COLORS", conf, 1);
 	nonsense();
+	kittyconf();
 	snprintf(cmd, sizeof(cmd), "rm -rf %s", dir);
 	assert(!system(cmd));
 	puts("settings: values, keys, scrollback, watch, 20000 files of nonsense");

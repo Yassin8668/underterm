@@ -39,6 +39,7 @@ static char configfile[PATH_MAX];
 
 /* ---- a line that says nothing ---- */
 
+static int nobad; /* nothing is told: the line was not written for us */
 static char badfirst[160]; /* the first such line, for the notice */
 static int badlines;
 
@@ -52,6 +53,8 @@ badline(const char *path, int n, const char *fmt, ...)
 	char msg[130], *p;
 	va_list ap;
 
+	if (nobad)
+		return;
 	va_start(ap, fmt);
 	vsnprintf(msg, sizeof(msg), fmt, ap);
 	va_end(ap);
@@ -100,14 +103,15 @@ tellbadlines(int which)
 /* ---- the lines of a file ---- */
 
 /*
- * The next "key = value" line: its number is counted in *n, the blanks around
+ * The next "key = value" line ("key value" too, if there may be a kitty theme):
+ * its number is counted in *n, the blanks around
  * both are taken off, and quotes around the whole value too (for one that
  * begins or ends with a blank). Empty lines and those that begin with # are
  * passed over. 0 at the end of the file.
  */
 static int
-nextsetting(FILE *f, const char *path, int *n, char *line, size_t size,
-		char **key, char **val)
+nextsetting(FILE *f, const char *path, int kitty, int *n, char *line,
+		size_t size, char **key, char **val)
 {
 	char *e;
 	int c;
@@ -124,7 +128,9 @@ nextsetting(FILE *f, const char *path, int *n, char *line, size_t size,
 		*key = line + strspn(line, " \t");
 		if (!**key || **key == '#' || **key == '\n' || **key == '\r')
 			continue;
-		if (!(*val = strchr(*key, '='))) {
+		if (!(*val = strchr(*key, '=')) && kitty)
+			*val = strpbrk(*key, " \t");
+		if (!*val) {
 			badline(path, *n, "there is no \"=\"");
 			continue;
 		}
@@ -841,6 +847,73 @@ setsetting(struct setting *s, char *v, const char *path, int line)
 	}
 }
 
+/* "#rgb", "#rrggbb" or "#rrrrggggbbbb", the # may be missing. */
+static int
+hexcolor(const char *v)
+{
+	size_t n;
+
+	v += *v == '#';
+	n = strspn(v, "0123456789abcdefABCDEF");
+	return !v[n] && (n == 3 || n == 6 || n == 12);
+}
+
+/* The colours in other files than the one for them: 0 kitty's, which that one
+ * goes before, 1 the config, which goes before it. */
+static char *filecol[2][260];
+static char *usercol[260]; /* all together */
+static int anyfilecol;
+
+static void
+setcolor(char **to, const char *v, const char *path, int line)
+{
+	if (!hexcolor(v)) {
+		badline(path, line, "\"%s\" is not a colour like #1d1f21", v);
+		return;
+	}
+	free(*to);
+	*to = xmalloc(strlen(v) + 2);
+	sprintf(*to, "%s%s", *v == '#' ? "" : "#", v);
+}
+
+/* A line about a colour, put into its place of col: 0 if it is about something
+ * else. The names are Ghostty's, or kitty's. */
+static int
+colorline(char **col, const char *key, char *val, const char *path, int line)
+{
+	char *e;
+	int i;
+
+	if (!strcmp(key, "palette")) {
+		i = strtol(val, &e, 10);
+		e += strspn(e, " \t");
+		if (e == val || *e != '=' || !BETWEEN(i, 0, 255)) {
+			badline(path, line, "palette is 0 to 255, \"=\" and a colour");
+			return 1;
+		}
+		val = e + 1 + strspn(e + 1, " \t");
+	} else if (!strncmp(key, "color", 5) && isdigit((uchar)key[5])) {
+		i = strtol(key + 5, &e, 10);
+		if (*e || i > 255)
+			return 0;
+	} else {
+		i = !strcmp(key, "background") ? (int)defaultbg
+		  : !strcmp(key, "foreground") ? (int)defaultfg
+		  : !strcmp(key, "cursor-color") || !strcmp(key, "cursor") ? (int)defaultcs
+		  : !strcmp(key, "cursor-text") ||
+		    !strcmp(key, "cursor_text_color") ? (int)defaultrcs : -1;
+		if (i < 0)
+			return 0;
+	}
+	dropremark(val);
+	/* (Ghostty's for "as in the cell": what there is anyway; kitty's) */
+	if (strncmp(val, "cell-", 5) && strcmp(val, "none") && strcmp(val, "background"))
+		setcolor(&col[i], val, path, line);
+	return 1;
+}
+
+#include "kittyconf.h"
+
 /*
  * Settings of this machine, over those of config.h: $UNDERTERM_CONFIG, or
  * ~/.config/underterm/config, in "key = value" lines (data/config has them
@@ -855,14 +928,31 @@ loaduserconfig(void)
 
 	resetsettings();
 	dropbindings();
+	for (i = 0; anyfilecol && i < (int)LEN(filecol[0]); i++) {
+		free(filecol[0][i]);
+		free(filecol[1][i]);
+		filecol[0][i] = filecol[1][i] = NULL;
+	}
+	anyfilecol = kittyfiles = 0;
 	configfile[0] = '\0';
 	if (userfile("UNDERTERM_CONFIG", "config", path, sizeof(path))) {
 		if (!realpath(path, configfile))
 			configfile[0] = '\0';
 		if ((f = fopen(path, "r"))) {
-			while (nextsetting(f, path, &n, line, sizeof(line), &key, &val)) {
+			while (nextsetting(f, path, 0, &n, line, sizeof(line),
+					&key, &val)) {
 				if (!strcmp(key, "key") || !strcmp(key, "mouse")) {
 					addbinding(path, n, key[0] == 'm', val);
+					continue;
+				}
+				if (!strcmp(key, "kitty-config")) {
+					dropremark(val);
+					loadkitty(val, path, n);
+					anyfilecol = 1;
+					continue;
+				}
+				if (colorline(filecol[1], key, val, path, n)) {
+					anyfilecol = 1;
 					continue;
 				}
 				for (i = 0; i < (int)LEN(settings) &&
@@ -885,74 +975,37 @@ loaduserconfig(void)
 /*
  * Colours from a file, over those of config.h: $UNDERTERM_COLORS, or
  * ~/.config/underterm/colors. Lines as in a Ghostty theme: "palette = N=#rrggbb",
- * "background = #rrggbb", "foreground", "cursor-color", "cursor-text". A theme
- * has others too, which are not looked at.
+ * "background = #rrggbb", "foreground", "cursor-color", "cursor-text", or as in
+ * one of kitty's: "color0 #rrggbb". A theme has others too, which are not looked
+ * at. Those in the config count over them.
  */
-static char *usercol[260];
-
-/* "#rgb", "#rrggbb" or "#rrrrggggbbbb", the # may be missing. */
-static int
-hexcolor(const char *v)
-{
-	size_t n;
-
-	v += *v == '#';
-	n = strspn(v, "0123456789abcdefABCDEF");
-	return !v[n] && (n == 3 || n == 6 || n == 12);
-}
-
 static void
 loadusercolors(void)
 {
-	char path[PATH_MAX], line[4096], *key, *val, *e;
+	char path[PATH_MAX], line[4096], *key, *val;
 	FILE *f;
 	int n = 0, i;
 
 	for (i = 0; i < (int)LEN(usercol); i++) {
 		free(usercol[i]);
-		usercol[i] = NULL;
+		usercol[i] = filecol[0][i] ? xstrdup(filecol[0][i]) : NULL;
 	}
 	colorfile[0] = '\0';
-	if (!userfile("UNDERTERM_COLORS", "colors", path, sizeof(path))) {
-		tellbadlines(1);
-		return;
-	}
-	if (!realpath(path, colorfile))
-		colorfile[0] = '\0';
-	if (!(f = fopen(path, "r"))) {
-		tellbadlines(1);
-		return;
-	}
-	while (nextsetting(f, path, &n, line, sizeof(line), &key, &val)) {
-		if (!strcmp(key, "palette")) {
-			i = strtol(val, &e, 10);
-			e += strspn(e, " \t");
-			if (e == val || *e != '=' || !BETWEEN(i, 0, 255)) {
-				badline(path, n, "palette is 0 to 255, \"=\" and a colour");
-				continue;
-			}
-			val = e + 1 + strspn(e + 1, " \t");
-		} else {
-			i = !strcmp(key, "background") ? (int)defaultbg
-			  : !strcmp(key, "foreground") ? (int)defaultfg
-			  : !strcmp(key, "cursor-color") ? (int)defaultcs
-			  : !strcmp(key, "cursor-text") ? (int)defaultrcs : -1;
-			if (i < 0)
-				continue;
+	if (userfile("UNDERTERM_COLORS", "colors", path, sizeof(path))) {
+		if (!realpath(path, colorfile))
+			colorfile[0] = '\0';
+		if ((f = fopen(path, "r"))) {
+			while (nextsetting(f, path, 1, &n, line, sizeof(line), &key, &val))
+				colorline(usercol, key, val, path, n);
+			fclose(f);
 		}
-		dropremark(val);
-		/* (Ghostty's for "as in the cell": what there is anyway) */
-		if (!strncmp(val, "cell-", 5))
-			continue;
-		if (i >= (int)LEN(usercol) || !hexcolor(val)) {
-			badline(path, n, "\"%s\" is not a colour like #1d1f21", val);
-			continue;
-		}
-		free(usercol[i]);
-		usercol[i] = xmalloc(strlen(val) + 2);
-		sprintf(usercol[i], "%s%s", *val == '#' ? "" : "#", val);
 	}
-	fclose(f);
+	for (i = 0; i < (int)LEN(usercol); i++) {
+		if (filecol[1][i]) {
+			free(usercol[i]);
+			usercol[i] = xstrdup(filecol[1][i]);
+		}
+	}
 	tellbadlines(1);
 }
 
@@ -969,6 +1022,7 @@ static struct { int wd; char dir[PATH_MAX]; } watched[] = {
 	{ -1 }, /* where the settings are */
 	{ -1 }, /* ~/.config/underterm */
 	{ -1 }, /* ~/.config, for when that is made (again) */
+	{ -1 }, { -1 }, { -1 }, { -1 }, /* where a kitty.conf is, and its parts */
 };
 
 static void
@@ -983,6 +1037,11 @@ watchuserfiles(void)
 	for (i = 0; i < (int)LEN(watched); i++) {
 		old[i] = watched[i].wd;
 		watched[i].dir[0] = '\0';
+	}
+	for (i = 0; i < kittyfiles; i++) {
+		snprintf(watched[4 + i].dir, PATH_MAX, "%s", kittyfile[i]);
+		if ((e = strrchr(watched[4 + i].dir, '/')))
+			e[e == watched[4 + i].dir] = '\0';
 	}
 	snprintf(watched[0].dir, PATH_MAX, "%s", colorfile);
 	snprintf(watched[1].dir, PATH_MAX, "%s", configfile);
@@ -1041,7 +1100,7 @@ readuserwatch(int *what, int *gone)
 	union { struct inotify_event ev; char b[4096]; } buf;
 	struct inotify_event *ev;
 	ssize_t n, i;
-	int now;
+	int now, j;
 
 	while ((n = read(userwatch, &buf, sizeof(buf))) > 0) {
 		for (i = 0; i + (ssize_t)sizeof(*ev) <= n; i += sizeof(*ev) + ev->len) {
@@ -1053,6 +1112,10 @@ readuserwatch(int *what, int *gone)
 				now |= 1;
 			if (samename(ev->name, configfile) || !strcmp(ev->name, "config"))
 				now |= 2;
+			for (j = 0; j < kittyfiles; j++) {
+				if (samename(ev->name, kittyfile[j]))
+					now |= 2;
+			}
 			if (!strcmp(ev->name, "underterm")) /* the folder */
 				now |= 3;
 			if (ev->mask & (IN_DELETE | IN_MOVED_FROM)) {
@@ -1093,8 +1156,9 @@ userfileschanged(void)
 }
 
 /* The files read again, and the fonts loaded again if they are others now.
- * The rest is for the caller: sizes, colours, and to draw all anew. */
-static void
+ * The rest is for the caller: sizes, colours, and to draw all anew. What changed
+ * is returned: the settings may have colours in them too. */
+static int
 reloaduserfiles(int what)
 {
 	char *old = xstrdup(font);
@@ -1104,7 +1168,9 @@ reloaduserfiles(int what)
 	/* first: what is made from here on is told */
 	watchuserfiles();
 	if (what & 2) {
+		what |= anyfilecol;
 		loaduserconfig();
+		what |= anyfilecol;
 		other = !opt_font && strcmp(old, font);
 		if (other && !xfontopens(font)) {
 			badline(configfile, 0, "the font \"%s\" cannot be opened", font);
@@ -1130,4 +1196,5 @@ reloaduserfiles(int what)
 		loadusercolors();
 	free(old);
 	watchuserfiles();
+	return what;
 }

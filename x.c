@@ -4533,7 +4533,7 @@ xuserfiles(void)
 
 	if (!what)
 		return;
-	reloaduserfiles(what);
+	what = reloaduserfiles(what);
 	if (what & 2) {
 		padx = padx0;
 		pady = pady0;

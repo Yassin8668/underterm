@@ -2817,7 +2817,7 @@ wluserfiles(void)
 
 	if (!what)
 		return;
-	reloaduserfiles(what);
+	what = reloaduserfiles(what);
 	if (what & 2) {
 		wopacity();
 		wllengths();
