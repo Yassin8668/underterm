@@ -184,7 +184,12 @@ static unsigned int defaultattr = 11;
  */
 
 /// The template for the cache directory.
+#ifdef __ANDROID__
+/* the app writes its cache path here when it runs */
+char graphics_cache_dir_template[512] = "/tmp/st-images-XXXXXX";
+#else
 const char graphics_cache_dir_template[] = "/tmp/st-images-XXXXXX";
+#endif
 /// The max size of a single image file, in bytes.
 unsigned graphics_max_single_image_file_size = 20 * 1024 * 1024;
 /// The max size of the cache, in bytes.

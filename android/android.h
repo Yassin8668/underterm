@@ -1,6 +1,6 @@
 /* See LICENSE for license details. */
 /*
- * What the Android core (libutcore.so: term.c, graphics.c and x.c made into
+ * What the Android core (libutcore.so: term.c, graphics.c and android.c made into
  * android.c) offers the host (libuthost.so, the JNI side), and what the
  * host gives it back. The core keeps one terminal in its static memory;
  * the host gives each terminal its own copy of that memory and puts the

@@ -38,6 +38,9 @@
 #background = #000000
 #foreground = #e5e5e5
 #cursor-color = #cccccc
+# selected text is reversed without these
+#selection-background = #424753
+#selection-foreground = #c2c6d5
 #cursor-text = #555555
 #palette = 1=#cd0000
 

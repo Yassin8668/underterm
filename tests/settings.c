@@ -18,7 +18,7 @@
 
 #define XC_xterm 152
 #define XftXlfdParse(s, a, b) NULL
-#include "bin/settings-types.h" /* the types of config.h, from x.c */
+#include "bin/settings-types.h" /* the types of config.h, from front.h */
 
 #define XStringToKeysym keysymof /* a few are enough here */
 static KeySym
@@ -40,7 +40,7 @@ ACTION(previewimage) ACTION(showimageinfo) ACTION(togglegrdebug)
 ACTION(dumpgrstate) ACTION(unloadimages) ACTION(toggleimages)
 
 #include "../config.def.h"
-#include "bin/settings-vars.h" /* the settings that are variables of x.c */
+#include "bin/settings-vars.h" /* the settings that are variables of front.h */
 
 static char *opt_font, *usedfont;
 static double usedfontsize, defaultfontsize;
@@ -578,13 +578,26 @@ watching(void)
 	OK(!changed()); /* not the one linked to any more */
 	/* a colour that is none is told, and the others count */
 	snprintf(cmd, sizeof(cmd), "cd %s; printf 'background = #12\\npalette = 1=#aabbcc\\n"
-	         "palette = 300=#aabbcc\\ncursor-color = cell-foreground\\nselection-background = x\\n' > themes/b", home);
+	         "palette = 300=#aabbcc\\ncursor-color = cell-foreground\\nselection-background = x\\nselection_foreground #abc\\n' > themes/b", home);
 	assert(!system(cmd));
 	OK(changed() == 1);
 	told[0] = '\0';
 	reloaduserfiles(1);
-	OK(strstr(told, "line 1: \"#12\" is not a colour") && strstr(told, "(and 1 more)"));
+	OK(strstr(told, "line 1: \"#12\" is not a colour") && strstr(told, "(and 2 more)"));
 	OK(!usercol[defaultbg] && !strcmp(usercol[1], "#aabbcc"));
+	OK(!selbg && selfg == TRUECOLOR(0xaa, 0xbb, 0xcc));
+	/* as noctalia writes them, and gone with the lines */
+	snprintf(cmd, sizeof(cmd), "cd %s; printf 'selection-background = #424753\\n"
+	         "selection-foreground = #c2c6d5\\n' > themes/b", home);
+	assert(!system(cmd));
+	OK(changed() == 1);
+	reloaduserfiles(1);
+	OK(selbg == TRUECOLOR(0x42, 0x47, 0x53) && selfg == TRUECOLOR(0xc2, 0xc6, 0xd5));
+	snprintf(cmd, sizeof(cmd), "cd %s; echo 'background = #222222' > themes/b", home);
+	assert(!system(cmd));
+	OK(changed() == 1);
+	reloaduserfiles(1);
+	OK(!selbg && !selfg);
 
 	/* the folder moved away and made again, then a link to one */
 	snprintf(cmd, sizeof(cmd), "cd %s/.config; mv underterm old; cp -r old underterm", home);

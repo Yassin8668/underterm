@@ -9,7 +9,7 @@ url='https://github.com/tarilka0gg/underterm'
 license=(MIT)
 depends=(glibc wayland libxkbcommon pixman fontconfig freetype2 harfbuzz libpng zlib
          libx11 libxext libxft libxrender libxcb imlib2)
-makedepends=(git python wayland-protocols ncurses)
+makedepends=(git wayland-protocols ncurses)
 optdepends=('xdg-utils: open links with Ctrl+click')
 source=("git+$url.git#tag=v$pkgver")
 sha256sums=(SKIP)

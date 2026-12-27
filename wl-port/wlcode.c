@@ -659,7 +659,7 @@ xdrawline_back(Line line, int x1, int y1, int x2)
 					defaultfg : defaultbg], px1, y,
 					MIN(had, px2) - px1, end - y);
 	} else {
-		xdrawline_back_(line, x1, y1, to);
+		xdrawline_cells(line, x1, y1, to);
 	}
 	plainkeep = 0;
 	if (!plain)

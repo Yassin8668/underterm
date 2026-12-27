@@ -495,7 +495,11 @@ GraphicsCommandResult graphics_command_result = {0};
 int graphics_next_redraw_delay = INT_MAX;
 
 // Defined in config.h
+#ifdef __ANDROID__
+extern char graphics_cache_dir_template[];
+#else
 extern const char graphics_cache_dir_template[];
+#endif
 extern unsigned graphics_max_single_image_file_size;
 extern unsigned graphics_total_file_cache_size;
 extern unsigned graphics_max_single_image_ram_size;
@@ -3003,6 +3007,26 @@ Pixmap gr_load_pixmap(ImagePlacement *placement, int frameidx, int cw, int ch) {
 ////////////////////////////////////////////////////////////////////////////////
 // Initialization and deinitialization.
 ////////////////////////////////////////////////////////////////////////////////
+
+#ifdef __ANDROID__
+/* bionic has no posix shared memory (pictures come from another machine
+ * anyway, so only in the escape codes) and no posix_spawn before android 9 */
+static int
+shm_open(const char *name, int flags, mode_t mode)
+{
+	errno = ENOSYS;
+	return -1;
+}
+
+static int
+shm_unlink(const char *name)
+{
+	errno = ENOSYS;
+	return -1;
+}
+
+#define posix_spawnp(pid, file, fa, attr, argv, envp) (errno = ENOSYS)
+#endif
 
 /// Creates a temporary directory.
 static int gr_create_cache_dir() {

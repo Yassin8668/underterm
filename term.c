@@ -410,6 +410,9 @@ static size_t utf8validate(Rune *, size_t);
 static char base64dec_getc(const char **);
 
 static ssize_t xwrite(int, const char *, size_t);
+#ifdef __ANDROID__
+void uttygone(void);
+#endif
 
 /* Globals */
 static Term term;
@@ -1686,8 +1689,15 @@ ttyread(void)
 			break;
 		if (ret <= 0 && turn > 0)
 			break; /* the next call says what it is */
-		if (ret == 0)
+		if (ret == 0) {
+#ifdef __ANDROID__
+			/* the end of one tty must not end the app */
+			uttygone();
+			return 0;
+#else
 			exit(0);
+#endif
+		}
 		if (ret < 0)
 			die("couldn't read from shell: %s\n", strerror(errno));
 

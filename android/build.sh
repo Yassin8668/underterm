@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Android libraries for each ABI into android/out/<abi>:
 #   libutdeps.so  FreeType, HarfBuzz, fontconfig, expat, pixman, libpng
-#   libutcore.so  underterm (term.c, graphics.c, and x.c as gen/android.c)
+#   libutcore.so  underterm (term.c, graphics.c, and android.c)
 #   libuthost.so  the JNI side (host.c), what the app loads
 # The libraries of the first must be built first: android/deps.sh.
 #   ANDROID_NDK=/path/to/ndk sh android/build.sh [abi...]
@@ -15,7 +15,9 @@ TC=$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64
 VERSION=$(sed -n 's/^VERSION = //p' "$top/config.mk")
 HISTSIZE=$(sed -n 's/^HISTSIZE = //p' "$top/config.mk")
 
-python3 "$here/mkandroid.py"
+# the key names are all config.h and front.c take from X
+mkdir -p "$here/obj/include/X11"
+cp "${X11INC:-/usr/include}/X11/keysym.h" "${X11INC:-/usr/include}/X11/keysymdef.h" "$here/obj/include/X11"
 
 [ $# -gt 0 ] || set -- arm64-v8a x86_64
 for abi; do
@@ -46,11 +48,11 @@ for abi; do
 		-static-libstdc++ -lz -lm -Wl,-z,max-page-size=16384 -Wl,--gc-sections
 
 	CF="-O2 -fPIC -DWAYLAND -D_GNU_SOURCE -DVERSION=\"$VERSION\" -D_XOPEN_SOURCE=600 -DHISTSIZE=$HISTSIZE
-		-I$here/gen -I$here -I$top -I$P/include -I$P/include/freetype2 -I$P/include/harfbuzz
+		-I$here/obj/include -I$here -I$top -I$P/include -I$P/include/freetype2 -I$P/include/harfbuzz
 		-I$P/include/pixman-1 -I$P/include/libpng16 -Wno-unused-function -Wno-parentheses"
-	$CC $CF -c "$here/gen/android.c" -o "$B/android.o"
-	$CC $CF -c "$here/gen/term.c" -o "$B/term.o"
-	$CC $CF -c "$here/gen/graphics.c" -o "$B/graphics.o"
+	$CC $CF -c "$here/android.c" -o "$B/android.o"
+	$CC $CF -c "$top/term.c" -o "$B/term.o"
+	$CC $CF -c "$top/graphics.c" -o "$B/graphics.o"
 	$CC $CF -c "$top/rowcolumn_diacritics_helpers.c" -o "$B/rowcolumn_diacritics_helpers.o"
 	for o in android term graphics rowcolumn_diacritics_helpers; do
 		$TC/bin/llvm-objcopy --redefine-syms="$B/rename" "$B/$o.o"
