@@ -248,3 +248,39 @@ bidivisual(const Rune *runes, int n, int *type, int *level, int *visual)
 		visual[i] += from;
 	return 1;
 }
+
+/*
+ * The shown column of the cell in logical column at, and the logical
+ * column of the cell shown in column at: width[i] is the cells
+ * character i takes (0 for the second half of a wide one). The
+ * cursor and a click are on the glyph they are on, inside a
+ * right-to-left word too. type, level and visual are room for n.
+ */
+static int
+bidishowncol(const Rune *runes, const int *width, int n, int at,
+             int *type, int *level, int *visual)
+{
+	int i, col = 0;
+
+	if (!bidivisual(runes, n, type, level, visual))
+		return at;
+	for (i = 0; i < n && visual[i] != at; i++)
+		col += width[visual[i]];
+	return i < n ? col : at;
+}
+
+static int
+bidilogicalcol(const Rune *runes, const int *width, int n, int at,
+               int *type, int *level, int *visual)
+{
+	int i, col = 0;
+
+	if (!bidivisual(runes, n, type, level, visual))
+		return at;
+	for (i = 0; i < n; i++) {
+		if (at < col + width[visual[i]])
+			return visual[i];
+		col += width[visual[i]];
+	}
+	return at;
+}

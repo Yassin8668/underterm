@@ -71,6 +71,36 @@ main(void)
 			bad = 1;
 		}
 	}
+	/* the cursor and a click are on the glyph they are on */
+	{
+		int width[128], shown, back;
+		n = decode("سلام یاس", runes);
+		for (i = 0; i < n; i++)
+			width[i] = 1;
+		/* ا, the third letter written, is shown sixth from the left */
+		shown = bidishowncol(runes, width, n, 2, type, level, visual);
+		back = bidilogicalcol(runes, width, n, shown, type, level, visual);
+		if (shown != 5 || back != 2) {
+			printf("bidi: cursor on ا shown at %d, back to %d\n", shown, back);
+			bad = 1;
+		}
+		for (i = 0; i < n; i++) {
+			shown = bidishowncol(runes, width, n, i, type, level, visual);
+			back = bidilogicalcol(runes, width, n, shown, type, level, visual);
+			if (back != i) {
+				printf("bidi: column %d shown at %d, back to %d\n", i, shown, back);
+				bad = 1;
+			}
+		}
+		n = decode("plain", runes);
+		for (i = 0; i < n; i++)
+			width[i] = 1;
+		if (bidishowncol(runes, width, n, 2, type, level, visual) != 2 ||
+		    bidilogicalcol(runes, width, n, 2, type, level, visual) != 2) {
+			printf("bidi: plain columns moved\n");
+			bad = 1;
+		}
+	}
 	/* nothing right to left: nothing to do */
 	n = decode("plain english 123", runes);
 	if (bidivisual(runes, n, type, level, visual)) {
